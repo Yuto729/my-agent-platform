@@ -1,9 +1,17 @@
 import type { AgentEvent, SendMessageRequest } from "@my-agent-platform/shared-types";
 import { agentEventSchema } from "@my-agent-platform/shared-types";
+import { fetchIdToken } from "./googleIdToken.js";
+
+/** Auth header for calling the agent Cloud Run service when it's --no-allow-unauthenticated.
+ *  Empty locally, where fetchIdToken() has nothing to return. */
+async function authHeaders(baseUrl: string): Promise<Record<string, string>> {
+  const token = await fetchIdToken(baseUrl);
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 /** Fetches the agent app's known agent names (`GET /v1/agents`), used to recognize `@bot agent-name` directives. */
 export async function listAgents(baseUrl: string): Promise<string[]> {
-  const res = await fetch(`${baseUrl}/v1/agents`);
+  const res = await fetch(`${baseUrl}/v1/agents`, { headers: await authHeaders(baseUrl) });
   if (!res.ok) {
     throw new Error(`failed to list agents: ${res.status}`);
   }
@@ -22,7 +30,7 @@ export async function* callAgent(
     `${baseUrl}/v1/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(sessionId)}/messages`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(await authHeaders(baseUrl)) },
       body: JSON.stringify(request),
     },
   );
