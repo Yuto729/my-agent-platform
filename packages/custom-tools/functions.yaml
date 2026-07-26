@@ -1,0 +1,11 @@
+functions:
+  - name: get_current_time
+    description: "現在時刻を指定タイムゾーンで取得する"
+    command: "./bin/get_current_time.sh"
+    parameters:
+      type: object
+      properties:
+        timezone:
+          type: string
+          description: "IANAタイムゾーン名(例: Asia/Tokyo)。省略時はUTC"
+      required: []

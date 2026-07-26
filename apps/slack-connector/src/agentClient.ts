@@ -1,0 +1,42 @@
+import type { AgentEvent, SendMessageRequest } from "@my-agent-platform/shared-types";
+import { agentEventSchema } from "@my-agent-platform/shared-types";
+
+/** Minimal SSE client for the agent app's `POST /v1/sessions/:id/messages` streaming endpoint. */
+export async function* callAgent(
+  baseUrl: string,
+  sessionId: string,
+  request: SendMessageRequest,
+): AsyncGenerator<AgentEvent> {
+  const res = await fetch(`${baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+
+  if (!res.ok || !res.body) {
+    throw new Error(`agent request failed: ${res.status} ${await res.text().catch(() => "")}`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let separatorIndex = buffer.indexOf("\n\n");
+    while (separatorIndex !== -1) {
+      const rawEvent = buffer.slice(0, separatorIndex);
+      buffer = buffer.slice(separatorIndex + 2);
+
+      const dataLine = rawEvent.split("\n").find((line) => line.startsWith("data:"));
+      if (dataLine) {
+        const json = JSON.parse(dataLine.slice("data:".length).trim());
+        yield agentEventSchema.parse(json);
+      }
+      separatorIndex = buffer.indexOf("\n\n");
+    }
+  }
+}

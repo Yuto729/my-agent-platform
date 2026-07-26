@@ -1,0 +1,24 @@
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`missing required env var: ${name}`);
+  return value;
+}
+
+export function loadConfig() {
+  return {
+    port: Number(process.env.SLACK_CONNECTOR_PORT ?? 8080),
+    slackBotToken: requireEnv("SLACK_BOT_TOKEN"),
+    slackSigningSecret: requireEnv("SLACK_SIGNING_SECRET"),
+    agentBaseUrl: process.env.AGENT_BASE_URL ?? "http://localhost:8081",
+    internalTaskSecret: process.env.INTERNAL_TASK_SECRET ?? "dev-secret",
+    gcp: {
+      projectId: process.env.GOOGLE_CLOUD_PROJECT,
+      location: process.env.CLOUD_TASKS_LOCATION,
+      queue: process.env.CLOUD_TASKS_QUEUE,
+      /** This service's own public URL, needed so Cloud Tasks knows where to call back. */
+      selfUrl: process.env.SLACK_CONNECTOR_SELF_URL,
+    },
+  };
+}
+
+export type Config = ReturnType<typeof loadConfig>;

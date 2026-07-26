@@ -1,3 +1,78 @@
 # my-agent-platform
 
-Original Slack agent platform powered by the Claude Agent SDK.
+Claude Agent SDK(サブスクリプション認証)をランタイムとする、オリジナルのSlackエージェント基盤。
+設計の全体像は [`docs/plan.md`](docs/plan.md) を参照。
+
+## 構成
+
+- `apps/slack-connector` — Slackとのやり取り専任(署名検証、スレッド=セッション管理、`chat.update`によるストリーミング表示)
+- `apps/agent` — Claude Agent SDKのラッパー。`agent.yaml`を読み込み、SSEでイベントストリームを返す(Slackを一切知らないプラットフォーム非依存の実装)
+- `packages/shared-types` — `agent.yaml`/`functions.yaml`のZodスキーマ、Connector⇔Agent間のイベント契約
+- `packages/logger` — 構造化ロガー(pino)。tool_use/tool_result/thinkingは必ずログ出力し、Slackには表示しない
+- `packages/session-store` — セッションストア(デフォルトはインメモリ、`GOOGLE_CLOUD_PROJECT`があればFirestore)
+- `packages/custom-tools` — `functions.yaml`からインプロセスMCPツールを組み立てる
+- `agents/default` — 最初のエージェント定義(`agent.yaml` / `.mcp.json` / `skills/`)
+
+## セットアップ
+
+```bash
+brew install bun   # 未インストールの場合
+bun install
+cp .env.example .env
+```
+
+`.env`に以下を設定する。
+
+| 変数 | 用途 |
+|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | Agent SDKのサブスクリプション認証(下記参照) |
+| `SLACK_BOT_TOKEN` / `SLACK_SIGNING_SECRET` | Slack App作成後に取得 |
+
+## Claude Agent SDKの認証(`CLAUDE_CODE_OAUTH_TOKEN`)
+
+ローカルでブラウザログインが必要なため、以下を手元のターミナルで直接実行してください(このセッションからは代行できません)。
+
+```bash
+claude setup-token
+```
+
+発行されたトークンを`.env`の`CLAUDE_CODE_OAUTH_TOKEN`に設定する。有効期限は概ね1年だが、本番運用ではSecret経由でのローテーションを想定しておくこと(`docs/plan.md`参照)。
+
+## ローカルでの動作確認
+
+```bash
+# agentアプリ単体を起動
+AGENT_CONFIG_DIR=./agents/default bun run --cwd apps/agent start
+
+# 別ターミナルでSSEを直接叩いて確認
+curl -N -X POST http://localhost:8081/v1/sessions/test/messages \
+  -H "Content-Type: application/json" \
+  -d '{"text": "こんにちは"}'
+```
+
+`SLACK_BOT_TOKEN`/`SLACK_SIGNING_SECRET`が揃ったら、slack-connectorも起動できる。
+
+```bash
+bun run --cwd apps/slack-connector start
+```
+
+ローカルではCloud Tasksの代わりに`LocalTaskQueue`(インプロセス即時実行)が使われるため、GCPなしで受付→エージェント呼び出し→Slack返信までの流れを確認できる。ただしSlackから実際にWebhookを受けるには、`ngrok`等でこのプロセスを外部公開し、Slack App側のEvent Subscriptions URLに設定する必要がある(Slack App自体が未作成のため、今回のスコープ外)。
+
+## テスト・型チェック・Lint
+
+```bash
+bun test
+bun run typecheck
+bun run lint
+bun run format:check
+```
+
+すべてBunで完結する(CIも同様、`.github/workflows/ci.yml`参照)。
+
+## 今回のスコープ外(フォローアップ)
+
+- **Slack App作成**: Bot Token Scopes(`app_mentions:read`, `chat:write`, `channels:history`等)、Event Subscriptions(`app_mention`, `message.channels`等)の設定
+- **GCPプロジェクト**: Cloud Run(`apps/*/Dockerfile`を利用)、Cloud Tasksキュー、Firestore、Secret Managerの実際のプロビジョニング
+- **Cloud Tasks→内部エンドポイントの認証強化**: 現状は共有シークレットヘッダのみ。本番投入前にOIDCトークン検証に切り替える
+- **会話中のモデル/エフォート変更**: `session-store`のスキーマは対応済みだが、それを呼び出すカスタムツール(`update_session_config`)は未実装
+- **`packages/custom-tools/functions.yaml`**: 現状`get_current_time`のみのサンプル。実運用ツールはここに追記していく

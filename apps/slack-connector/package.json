@@ -1,0 +1,19 @@
+{
+  "name": "@my-agent-platform/slack-connector",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@google-cloud/tasks": "^5.5.1",
+    "@my-agent-platform/logger": "workspace:*",
+    "@my-agent-platform/session-store": "workspace:*",
+    "@my-agent-platform/shared-types": "workspace:*",
+    "@slack/web-api": "^7.8.0",
+    "hono": "^4.6.14",
+    "zod": "^4.0.0"
+  }
+}

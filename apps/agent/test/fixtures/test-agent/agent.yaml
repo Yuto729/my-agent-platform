@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Agent
+
+metadata:
+  name: test-agent
+
+systemPrompt:
+  preset: claude_code
+
+tools:
+  preset: claude_code
+  allow:
+    - Bash
+    - mcp__custom-tools__get_current_time
+  deny: []
+
+permissions:
+  mode: default
+
+skills: false
+
+mcp:
+  strict: true
+
+env: {}
+
+sdk:
+  model: "claude-haiku-4-5-20251001"
+  maxTurns: 20
