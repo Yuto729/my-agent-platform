@@ -6,7 +6,8 @@ function requireEnv(name: string): string {
 
 export function loadConfig() {
   return {
-    port: Number(process.env.SLACK_CONNECTOR_PORT ?? 8080),
+    // Cloud Run injects PORT and requires listening on it; SLACK_CONNECTOR_PORT is the local-dev override.
+    port: Number(process.env.PORT ?? process.env.SLACK_CONNECTOR_PORT ?? 8080),
     slackBotToken: requireEnv("SLACK_BOT_TOKEN"),
     slackSigningSecret: requireEnv("SLACK_SIGNING_SECRET"),
     agentBaseUrl: process.env.AGENT_BASE_URL ?? "http://localhost:8081",

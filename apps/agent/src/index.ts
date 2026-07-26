@@ -82,7 +82,8 @@ function logAgentEvent(sessionId: string, event: AgentEvent): void {
 
 if (import.meta.main) {
   const agentsRootDir = process.env.AGENTS_ROOT_DIR ?? "../../agents";
-  const port = Number(process.env.AGENT_PORT ?? 8081);
+  // Cloud Run injects PORT and requires listening on it; AGENT_PORT is the local-dev override.
+  const port = Number(process.env.PORT ?? process.env.AGENT_PORT ?? 8081);
   const app = createApp(agentsRootDir);
   Bun.serve({ port, fetch: app.fetch });
   logger.info({ port, agentsRootDir }, "agent listening");
