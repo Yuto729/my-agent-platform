@@ -54,7 +54,10 @@ export function toSdkQueryOptions(config: AgentConfig, agentDir: string): SdkQue
     allowDangerouslySkipPermissions: config.permissions.allowDangerouslySkipPermissions,
     strictMcpConfig: config.mcp.strict,
     skills: config.skills === false ? undefined : config.skills,
-    env: config.env,
+    // The SDK's `env` option *replaces* process.env for the spawned subprocess rather than
+    // merging into it, so pass the parent env through explicitly or CLAUDE_CODE_OAUTH_TOKEN,
+    // PATH, etc. all disappear for the CLI subprocess.
+    env: { ...(process.env as Record<string, string>), ...config.env },
     includePartialMessages: true,
   };
 
