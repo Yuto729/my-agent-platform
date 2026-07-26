@@ -1,6 +1,17 @@
 import { describe, expect, it } from "bun:test";
+import type { AgentEvent } from "@my-agent-platform/shared-types";
 import { FakeSdkClient } from "../src/fakeSdkClient.js";
 import { createApp } from "../src/index.js";
+import type { AgentSdkClient, RunParams } from "../src/sdkClient.js";
+
+class SlowSdkClient implements AgentSdkClient {
+  constructor(private readonly delayMs: number) {}
+
+  async *run(_params: RunParams): AsyncGenerator<AgentEvent> {
+    await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+    yield { type: "done", finalText: "ok", sessionId: "s1" };
+  }
+}
 
 const agentsRootDir = new URL("./fixtures/agents", import.meta.url).pathname;
 
@@ -78,6 +89,20 @@ describe("agent app", () => {
       body: JSON.stringify({ text: "hi" }),
     });
     expect(Object.keys(disallowed.calls[0]?.mcpServers ?? {})).not.toContain("session-config");
+  });
+
+  it("sends SSE heartbeats while waiting on a slow tool call, without breaking the final event", async () => {
+    const app = createApp(agentsRootDir, new SlowSdkClient(120), 30);
+
+    const res = await app.request("/v1/agents/test-agent/sessions/C1:1.1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hi" }),
+    });
+
+    const body = await res.text();
+    expect(body).toContain("event: heartbeat");
+    expect(body).toContain("event: done");
   });
 
   it("rejects a request with no text field", async () => {

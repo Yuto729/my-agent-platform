@@ -45,8 +45,13 @@ export async function* callAgent(
       const rawEvent = buffer.slice(0, separatorIndex);
       buffer = buffer.slice(separatorIndex + 2);
 
-      const dataLine = rawEvent.split("\n").find((line) => line.startsWith("data:"));
-      if (dataLine) {
+      const lines = rawEvent.split("\n");
+      const eventLine = lines.find((line) => line.startsWith("event:"));
+      const dataLine = lines.find((line) => line.startsWith("data:"));
+
+      // Heartbeats keep the connection alive during long tool calls (see apps/agent);
+      // they carry no AgentEvent payload and are not forwarded.
+      if (dataLine && eventLine?.slice("event:".length).trim() !== "heartbeat") {
         const json = JSON.parse(dataLine.slice("data:".length).trim());
         yield agentEventSchema.parse(json);
       }

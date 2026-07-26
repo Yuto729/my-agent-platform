@@ -79,7 +79,9 @@ async function buildApp(config: Config) {
 if (import.meta.main) {
   const config = loadConfig();
   const app = await buildApp(config);
-  Bun.serve({ port: config.port, fetch: app.fetch });
+  // The /internal/tasks/process route blocks on the full agent conversation
+  // (which streams from apps/agent with its own heartbeat); give it room too.
+  Bun.serve({ port: config.port, fetch: app.fetch, idleTimeout: 255 });
   logger.info({ port: config.port }, "slack-connector listening");
 }
 
