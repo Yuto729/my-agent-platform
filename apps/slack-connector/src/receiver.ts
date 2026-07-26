@@ -78,34 +78,32 @@ async function handleEvent(event: SlackEventLike, deps: ReceiverDeps): Promise<v
     return;
   }
 
-  // classification.kind === "mention": resolve which agent this thread uses, program-side only.
+  // classification.kind === "mention"
   const existing = await deps.sessionStore.findByThread(
     classification.channel,
     classification.threadTs,
   );
-  const directive = parseAgentDirective(classification.text, deps.knownAgentNames);
 
-  let agentName: string;
-  let fallbackNotice = false;
-
+  // Once a thread has a session, its agent is locked in — no directive parsing,
+  // so a word that happens to match an agent name is never eaten out of the
+  // instruction text, and no resume-across-agents correctness concerns apply.
   if (existing) {
-    if (directive.agentName && directive.agentName !== existing.agentName) {
-      const updated = await deps.sessionStore.update(existing.sessionId, {
-        agentName: directive.agentName,
-      });
-      agentName = updated.agentName;
-    } else {
-      agentName = existing.agentName;
-    }
-  } else if (directive.agentName) {
-    agentName = directive.agentName;
-    await deps.sessionStore.create(classification.channel, classification.threadTs, agentName);
-  } else {
-    agentName = DEFAULT_AGENT_NAME;
-    fallbackNotice = true;
-    await deps.sessionStore.create(classification.channel, classification.threadTs, agentName);
+    await deps.taskQueue.enqueue({
+      channel: classification.channel,
+      threadTs: classification.threadTs,
+      text: classification.text,
+      agentName: existing.agentName,
+      fallbackNotice: false,
+    });
+    return;
   }
 
+  // New thread: this is the only point where a directive is recognized.
+  const directive = parseAgentDirective(classification.text, deps.knownAgentNames);
+  const agentName = directive.agentName ?? DEFAULT_AGENT_NAME;
+  const fallbackNotice = !directive.agentName;
+
+  await deps.sessionStore.create(classification.channel, classification.threadTs, agentName);
   await deps.taskQueue.enqueue({
     channel: classification.channel,
     threadTs: classification.threadTs,

@@ -34,4 +34,25 @@ describe("parseAgentDirective", () => {
   it("handles empty text", () => {
     expect(parseAgentDirective("", KNOWN)).toEqual({ instruction: "" });
   });
+
+  it("extracts a known agent name separated by a full-width space", () => {
+    expect(parseAgentDirective("code-review　このPRを見て", KNOWN)).toEqual({
+      agentName: "code-review",
+      instruction: "このPRを見て",
+    });
+  });
+
+  it("extracts a known agent name separated by repeated whitespace", () => {
+    expect(parseAgentDirective("code-review   このPRを見て", KNOWN)).toEqual({
+      agentName: "code-review",
+      instruction: "このPRを見て",
+    });
+  });
+
+  it("extracts a known agent name separated by CRLF", () => {
+    expect(parseAgentDirective("code-review\r\nこのPRを見て", KNOWN)).toEqual({
+      agentName: "code-review",
+      instruction: "このPRを見て",
+    });
+  });
 });

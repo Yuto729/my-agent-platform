@@ -105,6 +105,33 @@ describe("receiver", () => {
     ]);
   });
 
+  it("recognizes the directive when the mention, agent name, and instruction are each on their own line", async () => {
+    const enqueued: WorkerTask[] = [];
+    const sessionStore = new MemorySessionStore();
+    const app = buildApp({ enqueue: async (t) => void enqueued.push(t) }, sessionStore);
+
+    // e.g. user types "@bot", presses enter, types "code-review", presses enter, types the instruction.
+    await post(app, {
+      type: "event_callback",
+      event: {
+        type: "app_mention",
+        channel: "C1",
+        ts: "1.1",
+        text: `<@${BOT_ID}>\ncode-review\nこのPRを見て`,
+      },
+    });
+
+    expect(enqueued).toEqual([
+      {
+        channel: "C1",
+        threadTs: "1.1",
+        text: "このPRを見て",
+        agentName: "code-review",
+        fallbackNotice: false,
+      },
+    ]);
+  });
+
   it("keeps the thread's original agent when a later mention has no directive", async () => {
     const enqueued: WorkerTask[] = [];
     const sessionStore = new MemorySessionStore();
@@ -133,7 +160,7 @@ describe("receiver", () => {
     ]);
   });
 
-  it("switches the thread's agent on an explicit re-mention with a new agent name", async () => {
+  it("never switches the thread's agent, even on re-mention with what looks like a directive", async () => {
     const enqueued: WorkerTask[] = [];
     const sessionStore = new MemorySessionStore();
     const app = buildApp({ enqueue: async (t) => void enqueued.push(t) }, sessionStore);
@@ -150,16 +177,18 @@ describe("receiver", () => {
       },
     });
 
+    // No directive parsing once a thread has a session: the whole text (including
+    // the word "code-review") is passed through verbatim as the instruction.
     expect(enqueued).toEqual([
       {
         channel: "C1",
         threadTs: "1.1",
-        text: "これからはこっちで",
-        agentName: "code-review",
+        text: "code-review\nこれからはこっちで",
+        agentName: "default",
         fallbackNotice: false,
       },
     ]);
-    expect((await sessionStore.findByThread("C1", "1.1"))?.agentName).toBe("code-review");
+    expect((await sessionStore.findByThread("C1", "1.1"))?.agentName).toBe("default");
   });
 
   it("enqueues a thread_message only when the thread is a known session, using its bound agent", async () => {

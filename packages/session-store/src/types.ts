@@ -16,9 +16,9 @@ export interface SessionRecord {
   updatedAt: number;
 }
 
-export type SessionPatch = Partial<
-  Pick<SessionRecord, "sdkResumeId" | "model" | "effort" | "agentName">
->;
+// agentName is intentionally not patchable: once a thread has a session, its agent is
+// locked in for the thread's lifetime (see apps/slack-connector/src/receiver.ts).
+export type SessionPatch = Partial<Pick<SessionRecord, "sdkResumeId" | "model" | "effort">>;
 
 export interface SessionStore {
   findByThread(channel: string, threadTs: string): Promise<SessionRecord | null>;
