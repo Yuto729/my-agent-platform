@@ -70,16 +70,24 @@ bun run lint
 bun run format:check
 ```
 
-すべてBunで完結する(CIも同様、`.github/workflows/ci.yml`参照)。
+すべてBunで完結する(CIも同様、`.github/workflows/ci.yml`参照。`format`/`lint`/`typecheck`/`test`は並列ジョブ)。
 
 ## CI/CD
 
 CIとCDは別ワークフローに分離している。
 
-- **CI**(`.github/workflows/ci.yml`): push/PRのたびに`format:check` / `lint` / `typecheck` / `test`を実行
-- **CD**(`.github/workflows/cd.yml`): **CI通過を自動トリガーにはしない**。`v*.*.*`形式のタグpush、または手動の`workflow_dispatch`でのみデプロイが走る。準備ができたコミットに明示的にタグを打つ運用
+- **CI**(`.github/workflows/ci.yml`): push/PRのたびに`format` / `lint` / `typecheck` / `test`の4ジョブを並列実行
+- **Deploy**(`.github/workflows/deploy.yml`): **CI通過を自動トリガーにはしない**。`v*.*.*`形式のタグpush、または手動の`workflow_dispatch`でのみデプロイが走る。準備ができたコミットに明示的にタグを打つ運用
   - GCPへの認証はWorkload Identity Federation(長期鍵をGitHub Secretsに置かない方式)。`github-deployer`サービスアカウントを、このリポジトリ(`Yuto729/my-agent-platform`)からのGitHub Actionsのみが借用できる
   - `agent`/`slack-connector`それぞれのDockerイメージをコミットSHAタグでビルド・push後、`gcloud run deploy --image`で更新(既存のシークレット/環境変数/メモリ設定はCloud Run側に残っているものがそのまま引き継がれる)
+  - 必要なリポジトリ変数(GitHub Secrets/Variables、`gh variable set`で設定済み):
+
+    | 変数名 | 値 | 用途 |
+    |---|---|---|
+    | `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/539492754680/locations/global/workloadIdentityPools/github-pool/providers/github-provider` | このリポジトリからのOIDCトークンをGCPに信頼させるWIF provider |
+    | `GCP_SERVICE_ACCOUNT` | `github-deployer@my-agent-platform-bot.iam.gserviceaccount.com` | Actionsが借用するデプロイ専用サービスアカウント(`run.admin` / `artifactregistry.writer` / 実行時SAへの`iam.serviceAccountUser`を付与済み) |
+
+    どちらも機密情報ではなく識別子なので、GitHub Secretsではなく**Variables**として設定している(`gh variable list --repo Yuto729/my-agent-platform`で確認可能)。
 
 ```bash
 # リリースする時

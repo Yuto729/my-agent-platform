@@ -1,4 +1,4 @@
-name: CD
+name: Deploy
 
 # Deploy is decoupled from CI: it fires on a version tag push or a manual
 # dispatch, not automatically whenever CI passes on main. Tag from a commit
