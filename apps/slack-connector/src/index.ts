@@ -25,6 +25,7 @@ async function buildApp(config: Config) {
   const chatClient: SlackChatClient = {
     postMessage: (args) => slackClient.chat.postMessage(args),
     update: (args) => slackClient.chat.update(args),
+    delete: (args) => slackClient.chat.delete(args),
   };
 
   const handleTask = (task: WorkerTask) =>

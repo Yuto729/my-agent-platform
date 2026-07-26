@@ -8,14 +8,17 @@ import { processTask } from "../src/worker.js";
 function fakeSlackClient() {
   const posted: string[] = [];
   const updates: string[] = [];
+  let postCount = 0;
   const client: SlackChatClient = {
     postMessage: async ({ text }) => {
       posted.push(text);
-      return { ts: "500.1" };
+      postCount += 1;
+      return { ts: `post-${postCount}` };
     },
     update: async ({ text }) => {
       updates.push(text);
     },
+    delete: async () => {},
   };
   return { client, posted, updates };
 }
@@ -26,7 +29,7 @@ async function* fakeEvents(events: AgentEvent[]): AsyncGenerator<AgentEvent> {
 
 describe("processTask", () => {
   it("streams text deltas to Slack and persists the sdk resume id on done", async () => {
-    const { client, updates } = fakeSlackClient();
+    const { client, posted } = fakeSlackClient();
     const sessionStore = new MemorySessionStore();
     await sessionStore.create("C1", "1.1", "default");
     const logger = createLogger("test");
@@ -46,7 +49,8 @@ describe("processTask", () => {
       },
     );
 
-    expect(updates.at(-1)).toBe("Hello");
+    // finish() deletes the placeholder and posts the final answer fresh (no "(edited)" tag).
+    expect(posted.at(-1)).toBe("Hello");
     const session = await sessionStore.findByThread("C1", "1.1");
     expect(session?.sdkResumeId).toBe("sdk-abc");
   });
