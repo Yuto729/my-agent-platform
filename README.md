@@ -1,7 +1,7 @@
 # my-agent-platform
 
 Claude Agent SDK(サブスクリプション認証)をランタイムとする、オリジナルのSlackエージェント基盤。
-設計の全体像は [`docs/plan.md`](docs/plan.md) を参照。
+設計の全体像は [`docs/architecture.md`](docs/architecture.md) を参照。
 
 ## 構成
 
@@ -36,7 +36,7 @@ cp .env.example .env
 claude setup-token
 ```
 
-発行されたトークンを`.env`の`CLAUDE_CODE_OAUTH_TOKEN`に設定する。有効期限は概ね1年だが、本番運用ではSecret経由でのローテーションを想定しておくこと(`docs/plan.md`参照)。
+発行されたトークンを`.env`の`CLAUDE_CODE_OAUTH_TOKEN`に設定する。有効期限は概ね1年だが、本番運用ではSecret経由でのローテーションを想定しておくこと(`docs/architecture.md`参照)。
 
 ## ローカルでの動作確認
 
@@ -116,7 +116,7 @@ git push origin v0.1.0
 
 - agentアプリはSlack/session-storeを一切知らないため、ツール自体は要求内容(model/effort)をJSONで`tool_result`として返すだけ
 - slack-connectorの`worker.ts`がその`tool_result`を検知し、`session-store`へ永続化する
-- 反映は次の発言から(ライブの`setModel()`は使っていない。理由は`docs/plan.md`のストリーミング入力モードに関する議論を参照)
+- 反映は次の発言から(ライブの`setModel()`は使っていない。理由は`docs/architecture.md`のストリーミング入力モードに関する議論を参照)
 
 ## 複数エージェントの使い分け
 
