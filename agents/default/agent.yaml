@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Agent
+
+metadata:
+  name: default
+  description: "デフォルトエージェント"
+
+systemPrompt:
+  preset: claude_code
+  append: |
+    ユーザーが会話中に使用モデルや思考の深さ(effort)の変更を依頼したときは、
+    update_session_config ツールを呼んで反映すること。変更は次の発言から反映される。
+
+tools:
+  preset: claude_code
+  allow:
+    - Bash
+    - WebSearch
+    - WebFetch
+    - mcp__session-config__update_session_config
+  deny: []
+  aliases: {}
+
+permissions:
+  mode: default
+  allowDangerouslySkipPermissions: false
+
+skills: false
+
+mcp:
+  strict: true
+
+env: {}
+
+sdk:
+  model: "claude-haiku-4-5-20251001"
+  maxTurns: 20
+  settingSources: []
