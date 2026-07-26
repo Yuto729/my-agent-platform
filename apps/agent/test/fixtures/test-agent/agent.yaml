@@ -12,6 +12,7 @@ tools:
   allow:
     - Bash
     - mcp__custom-tools__get_current_time
+    - mcp__session-config__update_session_config
   deny: []
 
 permissions:

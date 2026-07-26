@@ -6,6 +6,7 @@ import { loadAgentConfig, toSdkQueryOptions } from "./configLoader.js";
 import { buildAgentCustomToolsServer } from "./customTools.js";
 import { ClaudeSdkClient } from "./sdkClient.js";
 import type { AgentSdkClient } from "./sdkClient.js";
+import { SESSION_CONFIG_TOOL_ALLOW_ENTRY, buildSessionConfigServer } from "./sessionConfigTool.js";
 
 const logger = createLogger("agent");
 
@@ -26,6 +27,12 @@ export function createApp(agentDir: string, sdkClient: AgentSdkClient = new Clau
     const customToolsServer = buildAgentCustomToolsServer(config, logger, sessionId);
     const sdkOptions = toSdkQueryOptions(config, agentDir);
 
+    const mcpServers: Record<string, unknown> = { "custom-tools": customToolsServer };
+    // Only registered when explicitly allowed, same policy as any other tool.
+    if (config.tools.allow.includes(SESSION_CONFIG_TOOL_ALLOW_ENTRY)) {
+      mcpServers["session-config"] = buildSessionConfigServer();
+    }
+
     return streamSSE(c, async (stream) => {
       try {
         for await (const event of sdkClient.run({
@@ -33,7 +40,7 @@ export function createApp(agentDir: string, sdkClient: AgentSdkClient = new Clau
           resume: body.resume,
           model: body.model,
           effort: body.effort,
-          mcpServers: { "custom-tools": customToolsServer },
+          mcpServers,
           options: sdkOptions,
         })) {
           logAgentEvent(sessionId, event);

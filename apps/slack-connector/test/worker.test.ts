@@ -94,4 +94,63 @@ describe("processTask", () => {
 
     expect(capturedResume).toBe("sdk-prev");
   });
+
+  it("applies a model/effort override reported via the update_session_config tool_result", async () => {
+    const { client } = fakeSlackClient();
+    const sessionStore = new MemorySessionStore();
+    const logger = createLogger("test");
+
+    await processTask(
+      { channel: "C1", threadTs: "1.1", text: "sonnetに変えて" },
+      {
+        slackClient: client,
+        sessionStore,
+        agentBaseUrl: "http://unused",
+        logger,
+        callAgentFn: () =>
+          fakeEvents([
+            {
+              type: "tool_result",
+              toolName: "update_session_config",
+              output: JSON.stringify({ model: "claude-sonnet-5", effort: "high" }),
+              isError: false,
+            },
+            { type: "done", finalText: "了解しました", sessionId: "sdk-1" },
+          ]),
+      },
+    );
+
+    const session = await sessionStore.findByThread("C1", "1.1");
+    expect(session?.model).toBe("claude-sonnet-5");
+    expect(session?.effort).toBe("high");
+  });
+
+  it("ignores an update_session_config tool_result marked as an error", async () => {
+    const { client } = fakeSlackClient();
+    const sessionStore = new MemorySessionStore();
+    const logger = createLogger("test");
+
+    await processTask(
+      { channel: "C1", threadTs: "1.1", text: "hi" },
+      {
+        slackClient: client,
+        sessionStore,
+        agentBaseUrl: "http://unused",
+        logger,
+        callAgentFn: () =>
+          fakeEvents([
+            {
+              type: "tool_result",
+              toolName: "update_session_config",
+              output: "modelまたはeffortのいずれかを指定してください",
+              isError: true,
+            },
+            { type: "done", finalText: "ok", sessionId: "sdk-1" },
+          ]),
+      },
+    );
+
+    const session = await sessionStore.findByThread("C1", "1.1");
+    expect(session?.model).toBeUndefined();
+  });
 });

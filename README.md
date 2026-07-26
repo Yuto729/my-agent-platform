@@ -74,5 +74,13 @@ bun run format:check
 - **Slack App作成**: Bot Token Scopes(`app_mentions:read`, `chat:write`, `channels:history`等)、Event Subscriptions(`app_mention`, `message.channels`等)の設定
 - **GCPプロジェクト**: Cloud Run(`apps/*/Dockerfile`を利用)、Cloud Tasksキュー、Firestore、Secret Managerの実際のプロビジョニング
 - **Cloud Tasks→内部エンドポイントの認証強化**: 現状は共有シークレットヘッダのみ。本番投入前にOIDCトークン検証に切り替える
-- **会話中のモデル/エフォート変更**: `session-store`のスキーマは対応済みだが、それを呼び出すカスタムツール(`update_session_config`)は未実装
 - **`packages/custom-tools/functions.yaml`**: 現状`get_current_time`のみのサンプル。実運用ツールはここに追記していく
+
+## 会話中のモデル/エフォート変更
+
+`update_session_config`ツール(`apps/agent/src/sessionConfigTool.ts`)を実装済み。`agents/default/agent.yaml`の`tools.allow`に
+`mcp__session-config__update_session_config`が入っている場合のみ登録される。
+
+- agentアプリはSlack/session-storeを一切知らないため、ツール自体は要求内容(model/effort)をJSONで`tool_result`として返すだけ
+- slack-connectorの`worker.ts`がその`tool_result`を検知し、`session-store`へ永続化する
+- 反映は次の発言から(ライブの`setModel()`は使っていない。理由は`docs/plan.md`のストリーミング入力モードに関する議論を参照)

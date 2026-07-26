@@ -34,6 +34,7 @@ export class ClaudeSdkClient implements AgentSdkClient {
 
     let finalText = "";
     let sessionId = "";
+    const toolNameByUseId = new Map<string, string>();
 
     for await (const message of q) {
       const msg = message as Record<string, unknown>;
@@ -59,11 +60,9 @@ export class ClaudeSdkClient implements AgentSdkClient {
           const content = (msg.message as { content?: unknown[] } | undefined)?.content ?? [];
           for (const block of content as Record<string, unknown>[]) {
             if (block.type === "tool_use") {
-              yield {
-                type: "tool_call",
-                toolName: String(block.name ?? "unknown"),
-                input: block.input,
-              };
+              const toolName = String(block.name ?? "unknown");
+              if (typeof block.id === "string") toolNameByUseId.set(block.id, toolName);
+              yield { type: "tool_call", toolName, input: block.input };
             }
           }
           break;
@@ -72,9 +71,10 @@ export class ClaudeSdkClient implements AgentSdkClient {
           const content = (msg.message as { content?: unknown[] } | undefined)?.content ?? [];
           for (const block of content as Record<string, unknown>[]) {
             if (block.type === "tool_result") {
+              const useId = String(block.tool_use_id ?? "");
               yield {
                 type: "tool_result",
-                toolName: String(block.tool_use_id ?? "unknown"),
+                toolName: toolNameByUseId.get(useId) ?? useId ?? "unknown",
                 output: block.content ?? textOf(block),
                 isError: Boolean(block.is_error),
               };
