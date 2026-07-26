@@ -8,6 +8,7 @@ import { createReceiverHandler } from "../src/receiver.js";
 
 const SECRET = "sekrit";
 const BOT_ID = "U_BOT";
+const KNOWN_AGENTS = ["default", "code-review"];
 
 function sign(timestamp: string, body: string): string {
   return `v0=${createHmac("sha256", SECRET).update(`v0:${timestamp}:${body}`).digest("hex")}`;
@@ -23,6 +24,7 @@ function buildApp(taskQueue: TaskQueue, sessionStore: MemorySessionStore) {
       taskQueue,
       sessionStore,
       logger: createLogger("test"),
+      knownAgentNames: KNOWN_AGENTS,
     }),
   );
   return app;
@@ -60,9 +62,10 @@ describe("receiver", () => {
     expect(await res.json()).toEqual({ challenge: "abc123" });
   });
 
-  it("enqueues a task for an app_mention", async () => {
+  it("falls back to the default agent and flags a notice when no directive is given at thread start", async () => {
     const enqueued: WorkerTask[] = [];
-    const app = buildApp({ enqueue: async (t) => void enqueued.push(t) }, new MemorySessionStore());
+    const sessionStore = new MemorySessionStore();
+    const app = buildApp({ enqueue: async (t) => void enqueued.push(t) }, sessionStore);
 
     const res = await post(app, {
       type: "event_callback",
@@ -70,10 +73,96 @@ describe("receiver", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(enqueued).toEqual([{ channel: "C1", threadTs: "1.1", text: "hi" }]);
+    expect(enqueued).toEqual([
+      { channel: "C1", threadTs: "1.1", text: "hi", agentName: "default", fallbackNotice: true },
+    ]);
+    expect((await sessionStore.findByThread("C1", "1.1"))?.agentName).toBe("default");
   });
 
-  it("enqueues a thread_message only when the thread is a known session", async () => {
+  it("uses the explicitly directed agent at thread start, with no fallback notice", async () => {
+    const enqueued: WorkerTask[] = [];
+    const sessionStore = new MemorySessionStore();
+    const app = buildApp({ enqueue: async (t) => void enqueued.push(t) }, sessionStore);
+
+    await post(app, {
+      type: "event_callback",
+      event: {
+        type: "app_mention",
+        channel: "C1",
+        ts: "1.1",
+        text: `<@${BOT_ID}> code-review\nこのPRを見て`,
+      },
+    });
+
+    expect(enqueued).toEqual([
+      {
+        channel: "C1",
+        threadTs: "1.1",
+        text: "このPRを見て",
+        agentName: "code-review",
+        fallbackNotice: false,
+      },
+    ]);
+  });
+
+  it("keeps the thread's original agent when a later mention has no directive", async () => {
+    const enqueued: WorkerTask[] = [];
+    const sessionStore = new MemorySessionStore();
+    const app = buildApp({ enqueue: async (t) => void enqueued.push(t) }, sessionStore);
+    await sessionStore.create("C1", "1.1", "code-review");
+
+    await post(app, {
+      type: "event_callback",
+      event: {
+        type: "app_mention",
+        channel: "C1",
+        ts: "1.2",
+        thread_ts: "1.1",
+        text: `<@${BOT_ID}> 続けて`,
+      },
+    });
+
+    expect(enqueued).toEqual([
+      {
+        channel: "C1",
+        threadTs: "1.1",
+        text: "続けて",
+        agentName: "code-review",
+        fallbackNotice: false,
+      },
+    ]);
+  });
+
+  it("switches the thread's agent on an explicit re-mention with a new agent name", async () => {
+    const enqueued: WorkerTask[] = [];
+    const sessionStore = new MemorySessionStore();
+    const app = buildApp({ enqueue: async (t) => void enqueued.push(t) }, sessionStore);
+    await sessionStore.create("C1", "1.1", "default");
+
+    await post(app, {
+      type: "event_callback",
+      event: {
+        type: "app_mention",
+        channel: "C1",
+        ts: "1.2",
+        thread_ts: "1.1",
+        text: `<@${BOT_ID}> code-review\nこれからはこっちで`,
+      },
+    });
+
+    expect(enqueued).toEqual([
+      {
+        channel: "C1",
+        threadTs: "1.1",
+        text: "これからはこっちで",
+        agentName: "code-review",
+        fallbackNotice: false,
+      },
+    ]);
+    expect((await sessionStore.findByThread("C1", "1.1"))?.agentName).toBe("code-review");
+  });
+
+  it("enqueues a thread_message only when the thread is a known session, using its bound agent", async () => {
     const enqueued: WorkerTask[] = [];
     const sessionStore = new MemorySessionStore();
     const app = buildApp({ enqueue: async (t) => void enqueued.push(t) }, sessionStore);
@@ -85,8 +174,8 @@ describe("receiver", () => {
     });
     expect(enqueued).toHaveLength(0);
 
-    // Now the thread is a known session: should be enqueued.
-    await sessionStore.create("C1", "1.1");
+    // Now the thread is a known session: should be enqueued with its bound agent.
+    await sessionStore.create("C1", "1.1", "code-review");
     await post(app, {
       type: "event_callback",
       event: {
@@ -97,7 +186,15 @@ describe("receiver", () => {
         text: "continuing again",
       },
     });
-    expect(enqueued).toEqual([{ channel: "C1", threadTs: "1.1", text: "continuing again" }]);
+    expect(enqueued).toEqual([
+      {
+        channel: "C1",
+        threadTs: "1.1",
+        text: "continuing again",
+        agentName: "code-review",
+        fallbackNotice: false,
+      },
+    ]);
   });
 
   it("ignores the bot's own messages", async () => {

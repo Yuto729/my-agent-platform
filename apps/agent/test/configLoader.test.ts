@@ -1,7 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { loadAgentConfig, toSdkQueryOptions } from "../src/configLoader.js";
+import { listAgentNames, loadAgentConfig, toSdkQueryOptions } from "../src/configLoader.js";
 
-const fixtureDir = new URL("./fixtures/test-agent", import.meta.url).pathname;
+const agentsRootDir = new URL("./fixtures/agents", import.meta.url).pathname;
+const fixtureDir = new URL("./fixtures/agents/test-agent", import.meta.url).pathname;
+
+describe("listAgentNames", () => {
+  it("lists subdirectories that contain an agent.yaml", () => {
+    expect(listAgentNames(agentsRootDir)).toEqual(["test-agent", "test-agent-no-session-config"]);
+  });
+});
 
 describe("configLoader", () => {
   it("loads and validates agent.yaml", () => {

@@ -41,11 +41,14 @@ claude setup-token
 ## ローカルでの動作確認
 
 ```bash
-# agentアプリ単体を起動
-AGENT_CONFIG_DIR=./agents/default bun run --cwd apps/agent start
+# agentアプリ単体を起動(agents/配下の全エージェントを提供する)
+AGENTS_ROOT_DIR=./agents bun run --cwd apps/agent start
+
+# 利用可能なエージェント名の一覧
+curl http://localhost:8081/v1/agents
 
 # 別ターミナルでSSEを直接叩いて確認
-curl -N -X POST http://localhost:8081/v1/sessions/test/messages \
+curl -N -X POST http://localhost:8081/v1/agents/default/sessions/test/messages \
   -H "Content-Type: application/json" \
   -d '{"text": "こんにちは"}'
 ```
@@ -84,3 +87,17 @@ bun run format:check
 - agentアプリはSlack/session-storeを一切知らないため、ツール自体は要求内容(model/effort)をJSONで`tool_result`として返すだけ
 - slack-connectorの`worker.ts`がその`tool_result`を検知し、`session-store`へ永続化する
 - 反映は次の発言から(ライブの`setModel()`は使っていない。理由は`docs/plan.md`のストリーミング入力モードに関する議論を参照)
+
+## 複数エージェントの使い分け
+
+`agents/`配下にディレクトリを増やすだけで、複数のエージェントを1つのSlack Botから使い分けられる。
+
+```
+@bot名 <agent-name>
+指示
+```
+
+- スレッドの最初の発言でエージェント名を指定するとそのエージェントに固定される。**以後そのスレッド内では、明示的に別のエージェント名で再メンションしない限り同じエージェントが使われる**(メンション無しの継続返信も含む)
+- スレッド開始時にエージェント名が指定されなかった場合は`default`にフォールバックし、その旨をプログラムが投稿する(AIの判断ではなく、`apps/slack-connector/src/receiver.ts`のコード側で決定)
+- 指定した文字列が`agents/`配下に実在するディレクトリ名と一致しない場合、エージェント名としては扱われず、そのままメッセージ本文の一部として扱われる(`apps/slack-connector/src/slack/agentDirective.ts`)
+- 利用可能なエージェント名の一覧は、slack-connector起動時に`agent`アプリの`GET /v1/agents`を1回だけ取得してキャッシュする。**エージェントを追加した場合はslack-connectorの再起動が必要**(今回のスコープでは動的リロード未対応)

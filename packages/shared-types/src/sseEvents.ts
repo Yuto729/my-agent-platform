@@ -3,6 +3,9 @@ import { z } from "zod";
 export const effortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
 export type Effort = z.infer<typeof effortSchema>;
 
+/** Agent used when a thread starts without an explicit `@bot agent-name` directive. */
+export const DEFAULT_AGENT_NAME = "default";
+
 /**
  * Name of the always-available in-process tool that lets the agent update this
  * session's model/effort mid-conversation (see apps/agent/src/sessionConfigTool.ts).

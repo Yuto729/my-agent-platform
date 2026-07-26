@@ -1,8 +1,9 @@
+import { resolve } from "node:path";
 import { createLogger, logThinking, logToolCall, logToolResult } from "@my-agent-platform/logger";
 import { type AgentEvent, sendMessageRequestSchema } from "@my-agent-platform/shared-types";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { loadAgentConfig, toSdkQueryOptions } from "./configLoader.js";
+import { listAgentNames, loadAgentConfig, toSdkQueryOptions } from "./configLoader.js";
 import { buildAgentCustomToolsServer } from "./customTools.js";
 import { ClaudeSdkClient } from "./sdkClient.js";
 import type { AgentSdkClient } from "./sdkClient.js";
@@ -10,20 +11,33 @@ import { SESSION_CONFIG_TOOL_ALLOW_ENTRY, buildSessionConfigServer } from "./ses
 
 const logger = createLogger("agent");
 
-export function createApp(agentDir: string, sdkClient: AgentSdkClient = new ClaudeSdkClient()) {
-  const config = loadAgentConfig(agentDir);
+/** `agentsRootDir` is the `agents/` directory containing one subdirectory per agent (e.g. `agents/default/`). */
+export function createApp(
+  agentsRootDir: string,
+  sdkClient: AgentSdkClient = new ClaudeSdkClient(),
+) {
   const app = new Hono();
 
   app.get("/healthz", (c) => c.text("ok"));
 
-  app.post("/v1/sessions/:sessionId/messages", async (c) => {
+  app.get("/v1/agents", (c) => c.json({ agents: listAgentNames(agentsRootDir) }));
+
+  app.post("/v1/agents/:agentName/sessions/:sessionId/messages", async (c) => {
+    const agentName = c.req.param("agentName");
     const sessionId = c.req.param("sessionId");
+
+    if (!listAgentNames(agentsRootDir).includes(agentName)) {
+      return c.json({ error: `unknown agent: ${agentName}` }, 404);
+    }
+
     const parsed = sendMessageRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) {
       return c.json({ error: parsed.error.flatten() }, 400);
     }
     const body = parsed.data;
 
+    const agentDir = resolve(agentsRootDir, agentName);
+    const config = loadAgentConfig(agentDir);
     const customToolsServer = buildAgentCustomToolsServer(config, logger, sessionId);
     const sdkOptions = toSdkQueryOptions(config, agentDir);
 
@@ -48,7 +62,7 @@ export function createApp(agentDir: string, sdkClient: AgentSdkClient = new Clau
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        logger.error({ sessionId, error: message }, "agent run failed");
+        logger.error({ agentName, sessionId, error: message }, "agent run failed");
         await stream.writeSSE({ event: "error", data: JSON.stringify({ type: "error", message }) });
       }
     });
@@ -67,9 +81,9 @@ function logAgentEvent(sessionId: string, event: AgentEvent): void {
 }
 
 if (import.meta.main) {
-  const agentDir = process.env.AGENT_CONFIG_DIR ?? "../../agents/default";
+  const agentsRootDir = process.env.AGENTS_ROOT_DIR ?? "../../agents";
   const port = Number(process.env.AGENT_PORT ?? 8081);
-  const app = createApp(agentDir);
+  const app = createApp(agentsRootDir);
   Bun.serve({ port, fetch: app.fetch });
-  logger.info({ port, agentDir }, "agent listening");
+  logger.info({ port, agentsRootDir }, "agent listening");
 }

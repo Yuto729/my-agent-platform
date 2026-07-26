@@ -12,13 +12,20 @@ export class MemorySessionStore implements SessionStore {
     return this.bySessionId.get(sessionId) ?? null;
   }
 
-  async create(channel: string, threadTs: string): Promise<SessionRecord> {
+  async create(channel: string, threadTs: string, agentName: string): Promise<SessionRecord> {
     const sessionId = toSessionId(channel, threadTs);
     const existing = this.bySessionId.get(sessionId);
     if (existing) return existing;
 
     const now = Date.now();
-    const record: SessionRecord = { sessionId, channel, threadTs, createdAt: now, updatedAt: now };
+    const record: SessionRecord = {
+      sessionId,
+      channel,
+      threadTs,
+      agentName,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.bySessionId.set(sessionId, record);
     return record;
   }

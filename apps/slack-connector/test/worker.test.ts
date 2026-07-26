@@ -6,14 +6,18 @@ import type { SlackChatClient } from "../src/slack/streamingReply.js";
 import { processTask } from "../src/worker.js";
 
 function fakeSlackClient() {
+  const posted: string[] = [];
   const updates: string[] = [];
   const client: SlackChatClient = {
-    postMessage: async () => ({ ts: "500.1" }),
+    postMessage: async ({ text }) => {
+      posted.push(text);
+      return { ts: "500.1" };
+    },
     update: async ({ text }) => {
       updates.push(text);
     },
   };
-  return { client, updates };
+  return { client, posted, updates };
 }
 
 async function* fakeEvents(events: AgentEvent[]): AsyncGenerator<AgentEvent> {
@@ -24,10 +28,11 @@ describe("processTask", () => {
   it("streams text deltas to Slack and persists the sdk resume id on done", async () => {
     const { client, updates } = fakeSlackClient();
     const sessionStore = new MemorySessionStore();
+    await sessionStore.create("C1", "1.1", "default");
     const logger = createLogger("test");
 
     await processTask(
-      { channel: "C1", threadTs: "1.1", text: "hi" },
+      { channel: "C1", threadTs: "1.1", text: "hi", agentName: "default", fallbackNotice: false },
       {
         slackClient: client,
         sessionStore,
@@ -46,9 +51,43 @@ describe("processTask", () => {
     expect(session?.sdkResumeId).toBe("sdk-abc");
   });
 
+  it("posts the fallback notice before the streaming reply when the task flags it", async () => {
+    const { client, posted } = fakeSlackClient();
+    const sessionStore = new MemorySessionStore();
+    await sessionStore.create("C1", "1.1", "default");
+    const logger = createLogger("test");
+
+    await processTask(
+      { channel: "C1", threadTs: "1.1", text: "hi", agentName: "default", fallbackNotice: true },
+      {
+        slackClient: client,
+        sessionStore,
+        agentBaseUrl: "http://unused",
+        logger,
+        callAgentFn: () => fakeEvents([{ type: "done", finalText: "ok", sessionId: "sdk-1" }]),
+      },
+    );
+
+    expect(posted[0]).toContain("default");
+  });
+
+  it("logs an error and does nothing when the session is unexpectedly missing", async () => {
+    const { client, posted } = fakeSlackClient();
+    const sessionStore = new MemorySessionStore();
+    const logger = createLogger("test");
+
+    await processTask(
+      { channel: "C1", threadTs: "1.1", text: "hi", agentName: "default", fallbackNotice: false },
+      { slackClient: client, sessionStore, agentBaseUrl: "http://unused", logger },
+    );
+
+    expect(posted).toHaveLength(0);
+  });
+
   it("posts an error message when the agent call throws", async () => {
     const { client, updates } = fakeSlackClient();
     const sessionStore = new MemorySessionStore();
+    await sessionStore.create("C1", "1.1", "default");
     const logger = createLogger("test");
 
     // biome-ignore lint/correctness/useYield: this generator only ever throws, by design
@@ -57,7 +96,7 @@ describe("processTask", () => {
     }
 
     await processTask(
-      { channel: "C1", threadTs: "1.1", text: "hi" },
+      { channel: "C1", threadTs: "1.1", text: "hi", agentName: "default", fallbackNotice: false },
       {
         slackClient: client,
         sessionStore,
@@ -70,22 +109,30 @@ describe("processTask", () => {
     expect(updates.at(-1)).toContain("boom");
   });
 
-  it("passes the stored sdkResumeId as resume on the next turn in the same thread", async () => {
+  it("passes the stored sdkResumeId as resume, and the task's agentName to the agent call", async () => {
     const { client } = fakeSlackClient();
     const sessionStore = new MemorySessionStore();
     const logger = createLogger("test");
-    await sessionStore.create("C1", "1.1");
+    await sessionStore.create("C1", "1.1", "code-review");
     await sessionStore.update("C1:1.1", { sdkResumeId: "sdk-prev" });
 
     let capturedResume: string | undefined;
+    let capturedAgentName: string | undefined;
     await processTask(
-      { channel: "C1", threadTs: "1.1", text: "again" },
+      {
+        channel: "C1",
+        threadTs: "1.1",
+        text: "again",
+        agentName: "code-review",
+        fallbackNotice: false,
+      },
       {
         slackClient: client,
         sessionStore,
         agentBaseUrl: "http://unused",
         logger,
-        callAgentFn: (_baseUrl, _sessionId, request) => {
+        callAgentFn: (_baseUrl, agentName, _sessionId, request) => {
+          capturedAgentName = agentName;
           capturedResume = request.resume;
           return fakeEvents([{ type: "done", finalText: "ok", sessionId: "sdk-prev" }]);
         },
@@ -93,15 +140,23 @@ describe("processTask", () => {
     );
 
     expect(capturedResume).toBe("sdk-prev");
+    expect(capturedAgentName).toBe("code-review");
   });
 
   it("applies a model/effort override reported via the update_session_config tool_result", async () => {
     const { client } = fakeSlackClient();
     const sessionStore = new MemorySessionStore();
+    await sessionStore.create("C1", "1.1", "default");
     const logger = createLogger("test");
 
     await processTask(
-      { channel: "C1", threadTs: "1.1", text: "sonnetに変えて" },
+      {
+        channel: "C1",
+        threadTs: "1.1",
+        text: "sonnetに変えて",
+        agentName: "default",
+        fallbackNotice: false,
+      },
       {
         slackClient: client,
         sessionStore,
@@ -128,10 +183,11 @@ describe("processTask", () => {
   it("ignores an update_session_config tool_result marked as an error", async () => {
     const { client } = fakeSlackClient();
     const sessionStore = new MemorySessionStore();
+    await sessionStore.create("C1", "1.1", "default");
     const logger = createLogger("test");
 
     await processTask(
-      { channel: "C1", threadTs: "1.1", text: "hi" },
+      { channel: "C1", threadTs: "1.1", text: "hi", agentName: "default", fallbackNotice: false },
       {
         slackClient: client,
         sessionStore,

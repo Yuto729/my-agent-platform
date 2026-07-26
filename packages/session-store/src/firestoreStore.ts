@@ -25,13 +25,20 @@ export class FirestoreSessionStore implements SessionStore {
     return doc.exists ? (doc.data() as SessionRecord) : null;
   }
 
-  async create(channel: string, threadTs: string): Promise<SessionRecord> {
+  async create(channel: string, threadTs: string, agentName: string): Promise<SessionRecord> {
     const sessionId = toSessionId(channel, threadTs);
     const existing = await this.findById(sessionId);
     if (existing) return existing;
 
     const now = Date.now();
-    const record: SessionRecord = { sessionId, channel, threadTs, createdAt: now, updatedAt: now };
+    const record: SessionRecord = {
+      sessionId,
+      channel,
+      threadTs,
+      agentName,
+      createdAt: now,
+      updatedAt: now,
+    };
     await this.db.collection(COLLECTION).doc(sessionId).set(record);
     return record;
   }

@@ -2,17 +2,20 @@ import { describe, expect, it } from "bun:test";
 import { FakeSdkClient } from "../src/fakeSdkClient.js";
 import { createApp } from "../src/index.js";
 
-const fixtureDir = new URL("./fixtures/test-agent", import.meta.url).pathname;
-const fixtureDirNoSessionConfig = new URL(
-  "./fixtures/test-agent-no-session-config",
-  import.meta.url,
-).pathname;
+const agentsRootDir = new URL("./fixtures/agents", import.meta.url).pathname;
 
 describe("agent app", () => {
   it("GET /healthz returns ok", async () => {
-    const app = createApp(fixtureDir, new FakeSdkClient([]));
+    const app = createApp(agentsRootDir, new FakeSdkClient([]));
     const res = await app.request("/healthz");
     expect(res.status).toBe(200);
+  });
+
+  it("GET /v1/agents lists the known agent names", async () => {
+    const app = createApp(agentsRootDir, new FakeSdkClient([]));
+    const res = await app.request("/v1/agents");
+    const body = (await res.json()) as { agents: string[] };
+    expect(body.agents).toEqual(["test-agent", "test-agent-no-session-config"]);
   });
 
   it("streams SSE events from the SDK client for a message", async () => {
@@ -22,9 +25,9 @@ describe("agent app", () => {
       { type: "tool_result", toolName: "get_current_time", output: "12:00", isError: false },
       { type: "done", finalText: "Hello", sessionId: "sdk-session-1" },
     ]);
-    const app = createApp(fixtureDir, fake);
+    const app = createApp(agentsRootDir, fake);
 
-    const res = await app.request("/v1/sessions/C1:1.1/messages", {
+    const res = await app.request("/v1/agents/test-agent/sessions/C1:1.1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: "hi" }),
@@ -42,10 +45,20 @@ describe("agent app", () => {
     expect(fake.calls[0]?.text).toBe("hi");
   });
 
+  it("404s for an unknown agent name", async () => {
+    const app = createApp(agentsRootDir, new FakeSdkClient([]));
+    const res = await app.request("/v1/agents/does-not-exist/sessions/C1:1.1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hi" }),
+    });
+    expect(res.status).toBe(404);
+  });
+
   it("registers the session-config tool only when agent.yaml allows it", async () => {
     const allowed = new FakeSdkClient([{ type: "done", finalText: "", sessionId: "s1" }]);
-    const app = createApp(fixtureDir, allowed);
-    await app.request("/v1/sessions/C1:1.1/messages", {
+    const app = createApp(agentsRootDir, allowed);
+    await app.request("/v1/agents/test-agent/sessions/C1:1.1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: "hi" }),
@@ -53,8 +66,13 @@ describe("agent app", () => {
     expect(Object.keys(allowed.calls[0]?.mcpServers ?? {})).toContain("session-config");
 
     const disallowed = new FakeSdkClient([{ type: "done", finalText: "", sessionId: "s1" }]);
-    const appNoConfig = createApp(fixtureDirNoSessionConfig, disallowed);
-    await appNoConfig.request("/v1/sessions/C1:1.1/messages", {
+    await app.request("/v1/agents/test-agent-no-session-config/sessions/C1:1.1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hi" }),
+    });
+    const appNoConfig = createApp(agentsRootDir, disallowed);
+    await appNoConfig.request("/v1/agents/test-agent-no-session-config/sessions/C1:1.1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: "hi" }),
@@ -63,8 +81,8 @@ describe("agent app", () => {
   });
 
   it("rejects a request with no text field", async () => {
-    const app = createApp(fixtureDir, new FakeSdkClient([]));
-    const res = await app.request("/v1/sessions/C1:1.1/messages", {
+    const app = createApp(agentsRootDir, new FakeSdkClient([]));
+    const res = await app.request("/v1/agents/test-agent/sessions/C1:1.1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),

@@ -1,17 +1,31 @@
 import type { AgentEvent, SendMessageRequest } from "@my-agent-platform/shared-types";
 import { agentEventSchema } from "@my-agent-platform/shared-types";
 
-/** Minimal SSE client for the agent app's `POST /v1/sessions/:id/messages` streaming endpoint. */
+/** Fetches the agent app's known agent names (`GET /v1/agents`), used to recognize `@bot agent-name` directives. */
+export async function listAgents(baseUrl: string): Promise<string[]> {
+  const res = await fetch(`${baseUrl}/v1/agents`);
+  if (!res.ok) {
+    throw new Error(`failed to list agents: ${res.status}`);
+  }
+  const body = (await res.json()) as { agents: string[] };
+  return body.agents;
+}
+
+/** Minimal SSE client for the agent app's `POST /v1/agents/:agentName/sessions/:id/messages` streaming endpoint. */
 export async function* callAgent(
   baseUrl: string,
+  agentName: string,
   sessionId: string,
   request: SendMessageRequest,
 ): AsyncGenerator<AgentEvent> {
-  const res = await fetch(`${baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/messages`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
-  });
+  const res = await fetch(
+    `${baseUrl}/v1/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(sessionId)}/messages`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    },
+  );
 
   if (!res.ok || !res.body) {
     throw new Error(`agent request failed: ${res.status} ${await res.text().catch(() => "")}`);

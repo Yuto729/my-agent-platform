@@ -1,7 +1,9 @@
 import type { Logger } from "@my-agent-platform/logger";
 import type { SessionStore } from "@my-agent-platform/session-store";
+import { DEFAULT_AGENT_NAME } from "@my-agent-platform/shared-types";
 import type { Context } from "hono";
 import type { TaskQueue } from "./queue/taskQueue.js";
+import { parseAgentDirective } from "./slack/agentDirective.js";
 import type { SlackEventLike } from "./slack/threadSession.js";
 import { classifySlackEvent } from "./slack/threadSession.js";
 import { verifySlackSignature } from "./slack/verifySignature.js";
@@ -12,6 +14,8 @@ export interface ReceiverDeps {
   taskQueue: TaskQueue;
   sessionStore: SessionStore;
   logger: Logger;
+  /** Snapshot of `agents/<name>/` directories, used to recognize `@bot agent-name` directives. */
+  knownAgentNames: readonly string[];
 }
 
 interface SlackEventCallbackPayload {
@@ -56,7 +60,6 @@ export function createReceiverHandler(deps: ReceiverDeps) {
 
 async function handleEvent(event: SlackEventLike, deps: ReceiverDeps): Promise<void> {
   const classification = classifySlackEvent(event, deps.botUserId);
-
   if (classification.kind === "ignore") return;
 
   if (classification.kind === "thread_message") {
@@ -65,11 +68,49 @@ async function handleEvent(event: SlackEventLike, deps: ReceiverDeps): Promise<v
       classification.threadTs,
     );
     if (!existing) return; // not a thread we own; don't respond to unrelated chatter
+    await deps.taskQueue.enqueue({
+      channel: classification.channel,
+      threadTs: classification.threadTs,
+      text: classification.text,
+      agentName: existing.agentName,
+      fallbackNotice: false,
+    });
+    return;
+  }
+
+  // classification.kind === "mention": resolve which agent this thread uses, program-side only.
+  const existing = await deps.sessionStore.findByThread(
+    classification.channel,
+    classification.threadTs,
+  );
+  const directive = parseAgentDirective(classification.text, deps.knownAgentNames);
+
+  let agentName: string;
+  let fallbackNotice = false;
+
+  if (existing) {
+    if (directive.agentName && directive.agentName !== existing.agentName) {
+      const updated = await deps.sessionStore.update(existing.sessionId, {
+        agentName: directive.agentName,
+      });
+      agentName = updated.agentName;
+    } else {
+      agentName = existing.agentName;
+    }
+  } else if (directive.agentName) {
+    agentName = directive.agentName;
+    await deps.sessionStore.create(classification.channel, classification.threadTs, agentName);
+  } else {
+    agentName = DEFAULT_AGENT_NAME;
+    fallbackNotice = true;
+    await deps.sessionStore.create(classification.channel, classification.threadTs, agentName);
   }
 
   await deps.taskQueue.enqueue({
     channel: classification.channel,
     threadTs: classification.threadTs,
-    text: classification.text,
+    text: directive.instruction,
+    agentName,
+    fallbackNotice,
   });
 }

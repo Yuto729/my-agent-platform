@@ -1,8 +1,17 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AgentConfig } from "@my-agent-platform/shared-types";
 import { agentConfigSchema } from "@my-agent-platform/shared-types";
 import { parse as parseYaml } from "yaml";
+
+/** Names of `agents/<name>/` subdirectories that contain an `agent.yaml`. */
+export function listAgentNames(agentsRootDir: string): string[] {
+  return readdirSync(agentsRootDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((name) => existsSync(resolve(agentsRootDir, name, "agent.yaml")))
+    .sort();
+}
 
 export function loadAgentConfig(agentDir: string): AgentConfig {
   const path = resolve(agentDir, "agent.yaml");

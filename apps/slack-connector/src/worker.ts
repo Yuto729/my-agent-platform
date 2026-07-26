@@ -1,22 +1,21 @@
 import type { Logger } from "@my-agent-platform/logger";
 import type { SessionStore } from "@my-agent-platform/session-store";
+import { toSessionId } from "@my-agent-platform/session-store";
 import type { AgentEvent, SendMessageRequest } from "@my-agent-platform/shared-types";
 import {
   SESSION_CONFIG_TOOL_NAME,
   sessionConfigUpdateSchema,
 } from "@my-agent-platform/shared-types";
 import { callAgent } from "./agentClient.js";
+import type { WorkerTask } from "./queue/taskQueue.js";
 import type { SlackChatClient } from "./slack/streamingReply.js";
 import { StreamingReply } from "./slack/streamingReply.js";
 
-export interface WorkerTask {
-  channel: string;
-  threadTs: string;
-  text: string;
-}
+export type { WorkerTask } from "./queue/taskQueue.js";
 
 export type CallAgentFn = (
   baseUrl: string,
+  agentName: string,
   sessionId: string,
   request: SendMessageRequest,
 ) => AsyncGenerator<AgentEvent>;
@@ -32,13 +31,28 @@ export interface WorkerDeps {
 export async function processTask(task: WorkerTask, deps: WorkerDeps): Promise<void> {
   const { slackClient, sessionStore, agentBaseUrl, logger, callAgentFn = callAgent } = deps;
 
-  const session = await sessionStore.create(task.channel, task.threadTs);
+  const sessionId = toSessionId(task.channel, task.threadTs);
+  const session = await sessionStore.findById(sessionId);
+  if (!session) {
+    // The receiver always creates the session before enqueueing; this should not happen.
+    logger.error({ sessionId }, "worker received a task for an unknown session");
+    return;
+  }
+
+  if (task.fallbackNotice) {
+    await slackClient.postMessage({
+      channel: task.channel,
+      thread_ts: task.threadTs,
+      text: `ℹ️ エージェントが指定されなかったため \`${task.agentName}\` を使用します。`,
+    });
+  }
+
   const reply = new StreamingReply(slackClient, task.channel, task.threadTs);
   await reply.start();
 
   let finalText = "";
   try {
-    for await (const event of callAgentFn(agentBaseUrl, session.sessionId, {
+    for await (const event of callAgentFn(agentBaseUrl, task.agentName, session.sessionId, {
       text: task.text,
       resume: session.sdkResumeId,
       model: session.model,

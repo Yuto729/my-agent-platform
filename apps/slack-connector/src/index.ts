@@ -2,6 +2,7 @@ import { createLogger } from "@my-agent-platform/logger";
 import { createSessionStore } from "@my-agent-platform/session-store";
 import { WebClient } from "@slack/web-api";
 import { Hono } from "hono";
+import { listAgents } from "./agentClient.js";
 import type { Config } from "./config.js";
 import { loadConfig } from "./config.js";
 import { CloudTasksQueue } from "./queue/cloudTasksQueue.js";
@@ -19,6 +20,7 @@ async function buildApp(config: Config) {
 
   const auth = await slackClient.auth.test();
   const botUserId = String(auth.user_id);
+  const knownAgentNames = await listAgents(config.agentBaseUrl);
 
   const chatClient: SlackChatClient = {
     postMessage: (args) => slackClient.chat.postMessage(args),
@@ -56,6 +58,7 @@ async function buildApp(config: Config) {
       taskQueue,
       sessionStore,
       logger,
+      knownAgentNames,
     }),
   );
 

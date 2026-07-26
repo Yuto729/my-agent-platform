@@ -15,7 +15,7 @@ COPY packages/custom-tools packages/custom-tools
 COPY agents agents
 
 ENV NODE_ENV=production
-ENV AGENT_CONFIG_DIR=/repo/agents/default
+ENV AGENTS_ROOT_DIR=/repo/agents
 EXPOSE 8081
 
 CMD ["bun", "run", "apps/agent/src/index.ts"]
