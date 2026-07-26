@@ -95,24 +95,24 @@ sequenceDiagram
 
 ## 決定事項サマリ
 
-| 項目 | 決定 |
-|---|---|
-| 言語 | TypeScript統一 |
-| ランタイム | Bun(テスト・typecheck含め極力Bunで完結) |
-| パッケージ管理 | Bun workspaces |
-| HTTPフレームワーク | Hono(SSE対応、Bunとの親和性) |
-| Lint/Format | Biome(1ツールでlint+format完結) |
-| テスト | `bun:test` |
-| ロギング | pino(構造化JSON、stdout→Cloud Loggingが閲覧UIを兼ねる。Slack上には出さない) |
-| Slack連携 | Events API(Webhook)、`@slack/web-api`を直接使用(Boltは不使用)。Socket Modeは無効化必須 |
-| キュー | Cloud Tasks(本番) / LocalTaskQueue(開発) |
-| セッションストア | インターフェース化。デフォルトはインメモリ、`GOOGLE_CLOUD_PROJECT`設定時はFirestore |
-| カスタムツール | `packages/custom-tools`の`functions.yaml` + `createSdkMcpServer`(インプロセスMCP)。エージェントの`tools.allow`でフィルタしてから登録 |
-| Markdown変換 | `slackify-markdown`(バージョン固定)でClaudeの標準MarkdownをSlack mrkdwnへ変換 |
-| ストリーミング表示の後始末 | 完了時は`chat.update`ではなく`chat.delete`+`chat.postMessage`(Slackの「(編集済み)」表示を避けるため) |
-| サービス間認証 | Cloud Run標準の`PORT`環境変数、Google発行のIDトークン(メタデータサーバー経由、ローカルでは自動フォールバック) |
-| Claude認証 | `claude setup-token`で発行する`CLAUDE_CODE_OAUTH_TOKEN`(サブスクリプション課金、個人利用スコープ) |
-| CI/CD認証 | Workload Identity Federation(長期鍵をGitHub Secretsに保存しない) |
+| 項目                       | 決定                                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 言語                       | TypeScript統一                                                                                                                       |
+| ランタイム                 | Bun(テスト・typecheck含め極力Bunで完結)                                                                                              |
+| パッケージ管理             | Bun workspaces                                                                                                                       |
+| HTTPフレームワーク         | Hono(SSE対応、Bunとの親和性)                                                                                                         |
+| Lint/Format                | Biome(1ツールでlint+format完結)                                                                                                      |
+| テスト                     | `bun:test`                                                                                                                           |
+| ロギング                   | pino(構造化JSON、stdout→Cloud Loggingが閲覧UIを兼ねる。Slack上には出さない)                                                          |
+| Slack連携                  | Events API(Webhook)、`@slack/web-api`を直接使用(Boltは不使用)。Socket Modeは無効化必須                                               |
+| キュー                     | Cloud Tasks(本番) / LocalTaskQueue(開発)                                                                                             |
+| セッションストア           | インターフェース化。デフォルトはインメモリ、`GOOGLE_CLOUD_PROJECT`設定時はFirestore                                                  |
+| カスタムツール             | `packages/custom-tools`の`functions.yaml` + `createSdkMcpServer`(インプロセスMCP)。エージェントの`tools.allow`でフィルタしてから登録 |
+| Markdown変換               | `slackify-markdown`(バージョン固定)でClaudeの標準MarkdownをSlack mrkdwnへ変換                                                        |
+| ストリーミング表示の後始末 | 完了時は`chat.update`ではなく`chat.delete`+`chat.postMessage`(Slackの「(編集済み)」表示を避けるため)                                 |
+| サービス間認証             | Cloud Run標準の`PORT`環境変数、Google発行のIDトークン(メタデータサーバー経由、ローカルでは自動フォールバック)                        |
+| Claude認証                 | `claude setup-token`で発行する`CLAUDE_CODE_OAUTH_TOKEN`(サブスクリプション課金、個人利用スコープ)                                    |
+| CI/CD認証                  | Workload Identity Federation(長期鍵をGitHub Secretsに保存しない)                                                                     |
 
 ## ディレクトリ構成
 
@@ -215,26 +215,26 @@ my-agent-platform/
 
 ## 認証・シークレット管理
 
-| 対象 | 方式 |
-|---|---|
-| Claude Agent SDK | `claude setup-token`で発行した`CLAUDE_CODE_OAUTH_TOKEN`(サブスクリプション課金、個人利用前提)。Secret Managerで管理 |
-| Slack → slack-connector | `--allow-unauthenticated`(SlackはGCP IAMを扱えないため)。代わりにアプリ層でSigning Secretによる署名検証 |
-| Cloud Tasks → slack-connector `/internal/tasks/process` | 共有シークレットヘッダ(`INTERNAL_TASK_SECRET`)。**本番投入前にOIDCトークン検証への強化が未対応事項として残っている** |
-| slack-connector → agent | `--no-allow-unauthenticated`。slack-connectorの実行サービスアカウントに`roles/run.invoker`を付与し、Cloud Run/GCEメタデータサーバーから取得したGoogle発行IDトークンを`Authorization: Bearer`で送信(`apps/slack-connector/src/googleIdToken.ts`)。ローカル開発時はメタデータサーバーが無いため自動的にヘッダ無しにフォールバック |
-| GitHub Actions → GCP | Workload Identity Federation。長期鍵は保存せず、リポジトリ限定のOIDCトークンで`github-deployer`サービスアカウントを一時的に借用 |
+| 対象                                                    | 方式                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Agent SDK                                        | `claude setup-token`で発行した`CLAUDE_CODE_OAUTH_TOKEN`(サブスクリプション課金、個人利用前提)。Secret Managerで管理                                                                                                                                                                                                             |
+| Slack → slack-connector                                 | `--allow-unauthenticated`(SlackはGCP IAMを扱えないため)。代わりにアプリ層でSigning Secretによる署名検証                                                                                                                                                                                                                         |
+| Cloud Tasks → slack-connector `/internal/tasks/process` | 共有シークレットヘッダ(`INTERNAL_TASK_SECRET`)。**本番投入前にOIDCトークン検証への強化が未対応事項として残っている**                                                                                                                                                                                                            |
+| slack-connector → agent                                 | `--no-allow-unauthenticated`。slack-connectorの実行サービスアカウントに`roles/run.invoker`を付与し、Cloud Run/GCEメタデータサーバーから取得したGoogle発行IDトークンを`Authorization: Bearer`で送信(`apps/slack-connector/src/googleIdToken.ts`)。ローカル開発時はメタデータサーバーが無いため自動的にヘッダ無しにフォールバック |
+| GitHub Actions → GCP                                    | Workload Identity Federation。長期鍵は保存せず、リポジトリ限定のOIDCトークンで`github-deployer`サービスアカウントを一時的に借用                                                                                                                                                                                                 |
 
 ## デプロイ済みGCPリソース(プロジェクト: `my-agent-platform-bot`)
 
-| リソース | 設定 |
-|---|---|
-| Cloud Run: `agent` | `asia-northeast1`、`--no-allow-unauthenticated`、メモリ1Gi、タイムアウト600秒 |
-| Cloud Run: `slack-connector` | `asia-northeast1`、`--allow-unauthenticated`、タイムアウト600秒 |
-| Cloud Tasks | `agent-tasks`キュー、`asia-northeast1` |
-| Firestore | `(default)`データベース、Native mode、`asia-northeast1` |
-| Secret Manager | `claude-code-oauth-token` / `slack-bot-token` / `slack-signing-secret` / `internal-task-secret` |
-| Artifact Registry | `agent-platform`(Dockerリポジトリ、`asia-northeast1`) |
-| 予算アラート | 月¥150(≒$1)、50/90/100%到達でメール通知(自動停止は未実装) |
-| IAM: `github-deployer` | `roles/run.admin` / `roles/artifactregistry.writer` / Cloud Run実行SAへの`roles/iam.serviceAccountUser`。WIF経由でこのリポジトリのGitHub Actionsのみが借用可能 |
+| リソース                     | 設定                                                                                                                                                           |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloud Run: `agent`           | `asia-northeast1`、`--no-allow-unauthenticated`、メモリ1Gi、タイムアウト600秒                                                                                  |
+| Cloud Run: `slack-connector` | `asia-northeast1`、`--allow-unauthenticated`、タイムアウト600秒                                                                                                |
+| Cloud Tasks                  | `agent-tasks`キュー、`asia-northeast1`                                                                                                                         |
+| Firestore                    | `(default)`データベース、Native mode、`asia-northeast1`                                                                                                        |
+| Secret Manager               | `claude-code-oauth-token` / `slack-bot-token` / `slack-signing-secret` / `internal-task-secret`                                                                |
+| Artifact Registry            | `agent-platform`(Dockerリポジトリ、`asia-northeast1`)                                                                                                          |
+| 予算アラート                 | 月¥150(≒$1)、50/90/100%到達でメール通知(自動停止は未実装)                                                                                                      |
+| IAM: `github-deployer`       | `roles/run.admin` / `roles/artifactregistry.writer` / Cloud Run実行SAへの`roles/iam.serviceAccountUser`。WIF経由でこのリポジトリのGitHub Actionsのみが借用可能 |
 
 ## CI/CD
 
