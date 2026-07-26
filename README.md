@@ -72,12 +72,34 @@ bun run format:check
 
 すべてBunで完結する(CIも同様、`.github/workflows/ci.yml`参照)。
 
+## CI/CD
+
+CIとCDは別ワークフローに分離している。
+
+- **CI**(`.github/workflows/ci.yml`): push/PRのたびに`format:check` / `lint` / `typecheck` / `test`を実行
+- **CD**(`.github/workflows/cd.yml`): **CI通過を自動トリガーにはしない**。`v*.*.*`形式のタグpush、または手動の`workflow_dispatch`でのみデプロイが走る。準備ができたコミットに明示的にタグを打つ運用
+  - GCPへの認証はWorkload Identity Federation(長期鍵をGitHub Secretsに置かない方式)。`github-deployer`サービスアカウントを、このリポジトリ(`Yuto729/my-agent-platform`)からのGitHub Actionsのみが借用できる
+  - `agent`/`slack-connector`それぞれのDockerイメージをコミットSHAタグでビルド・push後、`gcloud run deploy --image`で更新(既存のシークレット/環境変数/メモリ設定はCloud Run側に残っているものがそのまま引き継がれる)
+
+```bash
+# リリースする時
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+## 本番デプロイ済みリソース(GCPプロジェクト: `my-agent-platform-bot`)
+
+- Cloud Run: `agent`(内部限定、`slack-connector`からのみIDトークン認証で呼び出し可) / `slack-connector`(公開、Slackからのwebhookを受信)
+- Cloud Tasks: `agent-tasks`キュー(`asia-northeast1`)
+- Firestore: `(default)`データベース、Native mode(セッションストア永続化)
+- Secret Manager: `claude-code-oauth-token` / `slack-bot-token` / `slack-signing-secret` / `internal-task-secret`
+- 予算アラート: 月¥150(≒$1)、50/90/100%到達でメール通知(自動停止は未実装、`docs/environment-setup.md`参照)
+
 ## 今回のスコープ外(フォローアップ)
 
-- **Slack App作成**: Bot Token Scopes(`app_mentions:read`, `chat:write`, `channels:history`等)、Event Subscriptions(`app_mention`, `message.channels`等)の設定
-- **GCPプロジェクト**: Cloud Run(`apps/*/Dockerfile`を利用)、Cloud Tasksキュー、Firestore、Secret Managerの実際のプロビジョニング
 - **Cloud Tasks→内部エンドポイントの認証強化**: 現状は共有シークレットヘッダのみ。本番投入前にOIDCトークン検証に切り替える
 - **`packages/custom-tools/functions.yaml`**: 現状`get_current_time`のみのサンプル。実運用ツールはここに追記していく
+- **エージェント一覧の動的リロード**: slack-connectorは起動時に一度だけ`agent`アプリから取得してキャッシュする。エージェントを追加したらCD経由の再デプロイ(＝再起動)が必要
 
 ## 会話中のモデル/エフォート変更
 

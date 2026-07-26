@@ -1,0 +1,62 @@
+name: CD
+
+# Deploy is decoupled from CI: it fires on a version tag push or a manual
+# dispatch, not automatically whenever CI passes on main. Tag from a commit
+# that's already green on CI when you're ready to ship it.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # required for Workload Identity Federation
+
+env:
+  PROJECT_ID: my-agent-platform-bot
+  REGION: asia-northeast1
+  REPOSITORY: agent-platform
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
+
+      - name: Build and push agent image
+        run: |
+          IMAGE="${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/agent:${{ github.sha }}"
+          docker build -f apps/agent/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      - name: Build and push slack-connector image
+        run: |
+          IMAGE="${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/slack-connector:${{ github.sha }}"
+          docker build -f apps/slack-connector/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      # `gcloud run deploy --image` only replaces the image; secrets, env vars,
+      # memory, timeout etc. carry forward from the service's current config.
+      - name: Deploy agent
+        run: |
+          gcloud run deploy agent \
+            --image "${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/agent:${{ github.sha }}" \
+            --region "${{ env.REGION }}" \
+            --project "${{ env.PROJECT_ID }}"
+
+      - name: Deploy slack-connector
+        run: |
+          gcloud run deploy slack-connector \
+            --image "${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/slack-connector:${{ github.sha }}" \
+            --region "${{ env.REGION }}" \
+            --project "${{ env.PROJECT_ID }}"
