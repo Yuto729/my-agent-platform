@@ -1,3 +1,5 @@
+import { toSlackMrkdwn } from "./markdownToMrkdwn.js";
+
 export const THINKING_TEXT = "🤔 考え中…";
 const DEFAULT_UPDATE_INTERVAL_MS = 1500;
 
@@ -59,7 +61,7 @@ export class StreamingReply {
     await this.client.update({
       channel: this.channel,
       ts: this.ts,
-      text: this.buffer || THINKING_TEXT,
+      text: this.buffer ? toSlackMrkdwn(this.buffer) : THINKING_TEXT,
     });
   }
 }
