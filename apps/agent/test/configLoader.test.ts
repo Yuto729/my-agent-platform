@@ -6,7 +6,11 @@ const fixtureDir = new URL("./fixtures/agents/test-agent", import.meta.url).path
 
 describe("listAgentNames", () => {
   it("lists subdirectories that contain an agent.yaml", () => {
-    expect(listAgentNames(agentsRootDir)).toEqual(["test-agent", "test-agent-no-session-config"]);
+    expect(listAgentNames(agentsRootDir)).toEqual([
+      "test-agent",
+      "test-agent-no-session-config",
+      "test-agent-with-oauth",
+    ]);
   });
 });
 

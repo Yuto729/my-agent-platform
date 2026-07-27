@@ -10,6 +10,7 @@
   "dependencies": {
     "@google-cloud/tasks": "^5.5.1",
     "@my-agent-platform/logger": "workspace:*",
+    "@my-agent-platform/oauth-store": "workspace:*",
     "@my-agent-platform/session-store": "workspace:*",
     "@my-agent-platform/shared-types": "workspace:*",
     "@slack/web-api": "^7.8.0",

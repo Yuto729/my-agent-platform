@@ -1,0 +1,9 @@
+providers:
+  - id: readwise
+    authorizationEndpoint: https://readwise.io/o/authorize/
+    tokenEndpoint: https://readwise.io/o/token/
+    registrationEndpoint: https://readwise.io/o/register/
+    scopes: ["openid", "read", "write"]
+    resource: https://mcp2.readwise.io/mcp
+    mcpUrl: https://mcp2.readwise.io/mcp
+    clientAuth: dynamic

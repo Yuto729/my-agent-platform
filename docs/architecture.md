@@ -251,6 +251,34 @@ my-agent-platform/
 ## 既知の制限・今後の課題
 
 - Cloud Tasks→`/internal/tasks/process`の認証をOIDCトークン検証に強化する(現状は共有シークレット)
-- `packages/custom-tools/functions.yaml`は`get_current_time`のみのサンプル。実運用ツールの追加
 - `apps/slack-connector`はエージェント一覧を起動時に一度だけ取得してキャッシュする。エージェント追加時はデプロイ(再起動)が必要(動的リロード未対応)
 - 予算アラートはメール通知のみで自動停止は未実装(Pub/Sub + Cloud Functionでの自動課金停止は見送り)
+
+## GitHub MCP / clone_repo / Readwise OAuth (v0.2)
+
+### GitHub
+
+- `agents/default/.mcp.json`にGitHub公式のリモートMCPサーバー(`https://api.githubcopilot.com/mcp/`)を登録。認証は`GITHUB_TOKEN`(PAT)を`Authorization: Bearer`ヘッダとして注入する(`apps/agent/src/mcpConfigLoader.ts`が`${GITHUB_TOKEN}`プレースホルダを解決)。Docker-in-Dockerが使えないCloud Run上で動かす都合上、ローカルバイナリ版ではなくリモート版を採用した。`GITHUB_TOKEN`が未設定の環境では、GitHub MCPサーバーだけが登録されずスキップされる(他のツールは通常通り動く)。
+- `clone_repo`カスタムツール(`packages/custom-tools/bin/clone_repo.sh`)がコンテナローカル(`/tmp/repos/<owner>/<repo>`)へ都度cloneする。永続化・マウントはしない(コンテナ再作成のたびに作り直す前提)。GitHub PATは`GIT_ASKPASS`経由でのみ使われ、コマンドライン引数にもtool_use/tool_resultログにも一切現れない。
+
+### Readwise MCP と汎用OAuth基盤
+
+- `packages/oauth-store`が、OAuth 2.0 Dynamic Client Registration(RFC 7591) + PKCEに対応した汎用OAuthクライアントと、トークン/仮登録(pending authorization)のストレージ(メモリ/Firestore)を提供する。プロバイダごとの差分は`packages/oauth-store/oauth-providers.yaml`の設定値のみに閉じ込めている。
+- `apps/agent`はリクエストごとに、認証済みプロバイダ(現状はReadwiseのみ)のMCPサーバーを`OAuthTokenStore`から取得したアクセストークンで動的に登録する(`.mcp.json`には書かない。ヘッダのトークン値が時間とともに変わるため)。有効なトークンが無ければ、そのプロバイダのMCPサーバーは単に登録されない。
+- エージェントは汎用の`initiate_oauth`ツール(`apps/agent/src/oauthTool.ts`)を1つだけ持つ。モデルが指定できるのは`providerId`のみで、認可・トークンエンドポイントは常に固定の`oauth-providers.yaml`から解決される(プロンプトインジェクションでモデルに任意のOAuthエンドポイントへ認可させることはできない)。
+- 認証フロー: `initiate_oauth`が認可URLをSlackへの返信に含める→ユーザーがスマホ等でアクセス→Readwiseが`slack-connector`の`GET /oauth/:providerId/callback`へリダイレクト(slack-connectorが唯一の公開サービスであるため、コールバックは常にここに置く)→コードをトークンに交換して`OAuthTokenStore`に保存→(可能なら)元のSlackスレッドへ完了通知を投稿。
+- `state`パラメータは署名付きではなく、サーバー側で発行・保持する使い捨ての乱数トークンで、`{providerId, sessionId, codeVerifier, clientId, clientSecret, redirectUri}`と紐付けて保存し、コールバック時に一度きり取り出す(`PendingAuthorizationStore.consume`)。これによりCSRF・リプレイの両方を防ぐ。
+- 動的登録で得た`client_id`/`client_secret`はトークンと一緒に保存し、リフレッシュ時に**再利用する**(リフレッシュのたびに新規登録すると、refresh_tokenが古いclientに紐付いたまま無効になるため)。
+- **重要な制約**: `apps/agent`と`apps/slack-connector`は別プロセス(別Cloud Runサービス)なので、`PendingAuthorizationStore`/`OAuthTokenStore`は本番では必ずFirestore(`GOOGLE_CLOUD_PROJECT`設定時)を使う。インメモリ実装は単一プロセス内のテスト/ローカル開発でのみ有効で、ローカルで2アプリを別プロセスとして動かした場合のE2E確認にはFirestoreエミュレータか実プロジェクトの設定が必要。
+- 初回のReadwise認証はSlack経由でも可能だが、それとは別に「手元ターミナルで`npx mcp-remote https://mcp2.readwise.io/mcp`を実行し一度だけ認証する」という簡易な代替手段も残している。前者は`apps/agent`/`apps/slack-connector`が持つ`OAuthTokenStore`に保存され、後者は`~/.mcp-auth`配下にmcp-remote自身が保存する、という別々の保存先になる点に注意(混在させない)。
+
+### 新規環境変数
+
+| 変数 | 用途 |
+|---|---|
+| `GITHUB_TOKEN` | GitHub MCP・`clone_repo`用のPersonal Access Token |
+| `PUBLIC_APP_BASE_URL` | OAuthのredirect_uri構築に使う、slack-connectorの公開URL。`apps/agent`と`apps/slack-connector`の両方に同じ値を設定する必要がある |
+
+### 今後の課題(追加分)
+
+- `packages/oauth-store/oauth-providers.yaml`は現状readwiseのみのサンプル。実運用ツールの追加はここに追記していく

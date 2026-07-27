@@ -26,7 +26,11 @@ describe("agent app", () => {
     const app = createApp(agentsRootDir, new FakeSdkClient([]));
     const res = await app.request("/v1/agents");
     const body = (await res.json()) as { agents: string[] };
-    expect(body.agents).toEqual(["test-agent", "test-agent-no-session-config"]);
+    expect(body.agents).toEqual([
+      "test-agent",
+      "test-agent-no-session-config",
+      "test-agent-with-oauth",
+    ]);
   });
 
   it("streams SSE events from the SDK client for a message", async () => {
@@ -89,6 +93,72 @@ describe("agent app", () => {
       body: JSON.stringify({ text: "hi" }),
     });
     expect(Object.keys(disallowed.calls[0]?.mcpServers ?? {})).not.toContain("session-config");
+  });
+
+  it("registers static HTTP MCP servers declared in .mcp.json", async () => {
+    const previousToken = process.env.GITHUB_TOKEN;
+    process.env.GITHUB_TOKEN = "test-pat";
+    try {
+      const fake = new FakeSdkClient([{ type: "done", finalText: "", sessionId: "s1" }]);
+      const app = createApp(agentsRootDir, fake);
+      await app.request("/v1/agents/test-agent/sessions/C1:1.1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "hi" }),
+      });
+      const mcpServers = fake.calls[0]?.mcpServers as Record<
+        string,
+        { headers: { Authorization: string } }
+      >;
+      expect(mcpServers.github).toBeDefined();
+      expect(mcpServers.github.headers.Authorization).toBe("Bearer test-pat");
+    } finally {
+      if (previousToken === undefined) process.env.GITHUB_TOKEN = undefined;
+      else process.env.GITHUB_TOKEN = previousToken;
+    }
+  });
+
+  it("registers the oauth tool only when agent.yaml allows it, and only when PUBLIC_APP_BASE_URL is set", async () => {
+    const fake = new FakeSdkClient([{ type: "done", finalText: "", sessionId: "s1" }]);
+    const app = createApp(agentsRootDir, fake);
+    await app.request("/v1/agents/test-agent/sessions/C1:1.1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hi" }),
+    });
+    // test-agent's fixture agent.yaml does not allow mcp__oauth__initiate_oauth.
+    expect(Object.keys(fake.calls[0]?.mcpServers ?? {})).not.toContain("oauth");
+  });
+
+  it("registers a provider's MCP server only when a live token has been saved for it", async () => {
+    const fake = new FakeSdkClient([{ type: "done", finalText: "", sessionId: "s1" }]);
+    const app = createApp(agentsRootDir, fake);
+    await app.request("/v1/agents/test-agent/sessions/C1:1.1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hi" }),
+    });
+    // No token has been saved for "readwise" in the (in-memory, GOOGLE_CLOUD_PROJECT-unset)
+    // token store used by this test process, so its MCP server must not be registered.
+    expect(Object.keys(fake.calls[0]?.mcpServers ?? {})).not.toContain("readwise");
+  });
+
+  it("registers the oauth tool when both agent.yaml allows it and PUBLIC_APP_BASE_URL is set", async () => {
+    const previousUrl = process.env.PUBLIC_APP_BASE_URL;
+    process.env.PUBLIC_APP_BASE_URL = "https://slack-connector.example.run.app";
+    try {
+      const fake = new FakeSdkClient([{ type: "done", finalText: "", sessionId: "s1" }]);
+      const app = createApp(agentsRootDir, fake);
+      await app.request("/v1/agents/test-agent-with-oauth/sessions/C1:1.1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "hi" }),
+      });
+      expect(Object.keys(fake.calls[0]?.mcpServers ?? {})).toContain("oauth");
+    } finally {
+      if (previousUrl === undefined) process.env.PUBLIC_APP_BASE_URL = undefined;
+      else process.env.PUBLIC_APP_BASE_URL = previousUrl;
+    }
   });
 
   it("sends SSE heartbeats while waiting on a slow tool call, without breaking the final event", async () => {

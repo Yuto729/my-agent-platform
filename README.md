@@ -11,6 +11,7 @@ Claude Agent SDK(サブスクリプション認証)をランタイムとする�
 - `packages/logger` — 構造化ロガー(pino)。tool_use/tool_result/thinkingは必ずログ出力し、Slackには表示しない
 - `packages/session-store` — セッションストア(デフォルトはインメモリ、`GOOGLE_CLOUD_PROJECT`があればFirestore)
 - `packages/custom-tools` — `functions.yaml`からインプロセスMCPツールを組み立てる
+- `packages/oauth-store` — OAuth 2.0(DCR+PKCE)クライアントとトークン/仮認可ストア。詳細は`docs/architecture.md`の「GitHub MCP / clone_repo / Readwise OAuth (v0.2)」を参照
 - `agents/default` — 最初のエージェント定義(`agent.yaml` / `.mcp.json` / `skills/`)
 
 ## セットアップ

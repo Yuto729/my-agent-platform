@@ -1,0 +1,16 @@
+{
+  "name": "@my-agent-platform/oauth-store",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@my-agent-platform/shared-types": "workspace:*",
+    "@google-cloud/firestore": "^7.11.0",
+    "yaml": "^2.7.0",
+    "zod": "^4.0.0"
+  }
+}
