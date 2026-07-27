@@ -23,6 +23,14 @@ export interface BuildOAuthServerParams {
   publicBaseUrl: string;
 }
 
+/** Builds the initiate_oauth tool description. Proactive framing ("authenticate before use")
+ *  rather than reactive ("call this if you get an error") — the caller passes only providers
+ *  that are NOT currently authenticated, so this list doubles as "what's gated right now". */
+export function buildInitiateOauthDescription(providerIds: string[]): string {
+  const list = providerIds.join(", ") || "(none configured)";
+  return `認証が必要なMCP: ${list}。これらを使用する前に、本ツールで認可URLを取得し、ユーザーにそのURLへアクセスして認証するよう伝えること。`;
+}
+
 /**
  * A single tool, generic across providers. The model's only input is `providerId`, resolved
  * strictly against the fixed `oauth-providers.yaml` list passed in at boot — it can never
@@ -35,7 +43,7 @@ export function buildOAuthServer(params: BuildOAuthServerParams) {
 
   const initiateTool = tool(
     INITIATE_OAUTH_TOOL_NAME,
-    "外部サービス(Readwiseなど)のMCPツール呼び出しが認証エラーになったときに呼ぶ。認可URLを返すので、ユーザーにそのURLへアクセスして認証するよう伝えること。",
+    buildInitiateOauthDescription(providerIds),
     {
       providerId: z
         .string()

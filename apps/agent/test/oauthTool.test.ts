@@ -5,6 +5,7 @@ import {
   INITIATE_OAUTH_TOOL_ALLOW_ENTRY,
   INITIATE_OAUTH_TOOL_NAME,
   OAUTH_SERVER_NAME,
+  buildInitiateOauthDescription,
   buildOAuthServer,
 } from "../src/oauthTool.js";
 
@@ -24,6 +25,26 @@ describe("oauthTool constants", () => {
     expect(OAUTH_SERVER_NAME).toBe("oauth");
     expect(INITIATE_OAUTH_TOOL_NAME).toBe("initiate_oauth");
     expect(INITIATE_OAUTH_TOOL_ALLOW_ENTRY).toBe("mcp__oauth__initiate_oauth");
+  });
+});
+
+describe("buildInitiateOauthDescription", () => {
+  it("proactively lists which MCPs need auth, without the old error-triggered/example-name phrasing", () => {
+    const description = buildInitiateOauthDescription(["readwise"]);
+    expect(description).toContain("認証が必要なMCP: readwise");
+    expect(description).toContain("使用する前に");
+    expect(description).not.toContain("Readwiseなど");
+    expect(description).not.toContain("エラーになったとき");
+  });
+
+  it("lists multiple unauthenticated providers by name", () => {
+    expect(buildInitiateOauthDescription(["readwise", "notion"])).toContain(
+      "認証が必要なMCP: readwise, notion",
+    );
+  });
+
+  it("falls back to a placeholder when no providers are configured", () => {
+    expect(buildInitiateOauthDescription([])).toContain("(none configured)");
   });
 });
 

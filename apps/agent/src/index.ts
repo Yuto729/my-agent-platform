@@ -90,10 +90,16 @@ export function createApp(
 
     const { oauthTokenStore, pendingAuthorizationStore } = await getOAuthStores();
 
+    const unauthenticatedProviders: typeof oauthProviders = [];
     for (const provider of oauthProviders) {
       if (!provider.mcpUrl) continue;
       const accessToken = await getValidAccessToken(provider, oauthTokenStore);
-      if (!accessToken) continue; // not authenticated yet; that provider's tools simply won't appear
+      if (!accessToken) {
+        // Not authenticated yet: its real MCP tools won't appear this turn, but it's still
+        // listed to initiate_oauth below so the model knows it exists and how to unlock it.
+        unauthenticatedProviders.push(provider);
+        continue;
+      }
       mcpServers[provider.id] = {
         type: "http",
         url: provider.mcpUrl,
@@ -101,11 +107,16 @@ export function createApp(
       };
     }
 
-    if (config.tools.allow.includes(INITIATE_OAUTH_TOOL_ALLOW_ENTRY)) {
+    // Only offered when there's actually something to authenticate — an already-authenticated
+    // provider has no business being listed as "needs auth" in the tool description.
+    if (
+      config.tools.allow.includes(INITIATE_OAUTH_TOOL_ALLOW_ENTRY) &&
+      unauthenticatedProviders.length > 0
+    ) {
       const publicBaseUrl = process.env.PUBLIC_APP_BASE_URL;
       if (publicBaseUrl) {
         mcpServers[OAUTH_SERVER_NAME] = buildOAuthServer({
-          providers: oauthProviders,
+          providers: unauthenticatedProviders,
           pendingAuthorizationStore,
           sessionId,
           publicBaseUrl,
