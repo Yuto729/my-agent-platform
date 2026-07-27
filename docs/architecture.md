@@ -272,6 +272,70 @@ my-agent-platform/
 - **重要な制約**: `apps/agent`と`apps/slack-connector`は別プロセス(別Cloud Runサービス)なので、`PendingAuthorizationStore`/`OAuthTokenStore`は本番では必ずFirestore(`GOOGLE_CLOUD_PROJECT`設定時)を使う。インメモリ実装は単一プロセス内のテスト/ローカル開発でのみ有効で、ローカルで2アプリを別プロセスとして動かした場合のE2E確認にはFirestoreエミュレータか実プロジェクトの設定が必要。
 - 初回のReadwise認証はSlack経由でも可能だが、それとは別に「手元ターミナルで`npx mcp-remote https://mcp2.readwise.io/mcp`を実行し一度だけ認証する」という簡易な代替手段も残している。前者は`apps/agent`/`apps/slack-connector`が持つ`OAuthTokenStore`に保存され、後者は`~/.mcp-auth`配下にmcp-remote自身が保存する、という別々の保存先になる点に注意(混在させない)。
 
+#### 認証フロー(シーケンス図)
+
+`initiate_oauth`の実行(=認可URL発行)と`GET /oauth/:providerId/callback`の実行(=code→token交換)は、別プロセス・別リクエストとして時間的に切り離されている。この間を`PendingAuthorizationStore`が橋渡しする。
+
+```mermaid
+sequenceDiagram
+    participant U as ユーザー(Slack/スマホ)
+    participant A as apps/agent
+    participant PS as PendingAuthorizationStore
+    participant TS as OAuthTokenStore
+    participant SC as apps/slack-connector
+    participant RW as Readwise (認可/tokenサーバー)
+
+    U->>A: 「readwiseのハイライト見せて」
+    A->>TS: getValidAccessToken("readwise")
+    TS-->>A: null(未認証)
+    A->>A: readwise MCPサーバーを登録せず、initiate_oauthを呼ぶ判断
+    A->>RW: POST /o/register/ (DCR、初回のみ)
+    RW-->>A: client_id, client_secret
+    A->>A: generatePkcePair() / generateState()
+    A->>PS: save({state, providerId, sessionId, codeVerifier, clientId, clientSecret, redirectUri})
+    A-->>U: 認可URL(authorizationEndpoint + state + code_challenge)をSlack返信に含める
+
+    U->>RW: ブラウザで認可URLへアクセス→ログイン→許可
+    RW-->>SC: GET /oauth/readwise/callback?code=...&state=...
+
+    SC->>PS: consume(state)
+    PS-->>SC: pendingレコード(見つかれば一度きり削除して返す)
+    SC->>RW: POST /o/token/ (code + code_verifier + client_id/secret)
+    RW-->>SC: access_token, refresh_token, expires_in
+    SC->>TS: save("readwise", {accessToken, refreshToken, clientId, clientSecret, ...})
+    SC->>U: (元スレッドへ)「✅ readwiseの認証が完了しました」
+
+    U->>A: 同じ指示をもう一度送信
+    A->>TS: getValidAccessToken("readwise")
+    TS-->>A: 有効なaccessToken
+    A->>RW: readwise MCP呼び出し(Authorization: Bearer accessToken)
+    RW-->>A: ハイライトデータ
+    A-->>U: 回答
+```
+
+#### プロバイダごとの認証状態(状態遷移図)
+
+`apps/agent`がリクエストのたびに`getValidAccessToken`で評価している、プロバイダ単位の認証状態。
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unauthenticated
+
+    Unauthenticated --> PendingAuthorization: initiate_oauthが呼ばれた\n(DCR+PKCE、stateをPendingAuthorizationStoreへ保存)
+
+    PendingAuthorization --> Unauthenticated: 10分のTTL経過、\nコールバックが来ないまま失効
+    PendingAuthorization --> Authenticated: コールバックでcode交換に成功\n(access/refresh tokenをOAuthTokenStoreへ保存)
+    PendingAuthorization --> Unauthenticated: コールバックでcode交換に失敗
+
+    Authenticated --> Authenticated: 有効期限内 → そのままaccessTokenを使う
+    Authenticated --> Refreshing: 有効期限まで60秒未満
+
+    Refreshing --> Authenticated: refresh成功\n(同じclient_id/secretを再利用、tokenを更新保存)
+    Refreshing --> Authenticated: refresh失敗 → 失効直前のaccessTokenのまま使用継続(フォールバック)
+
+    Authenticated --> Unauthenticated: MCP呼び出し自体が401\n(agentがinitiate_oauthの再実行をユーザーに促す)
+```
+
 ### 新規環境変数
 
 | 変数 | 用途 |
