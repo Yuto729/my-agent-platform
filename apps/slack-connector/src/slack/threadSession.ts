@@ -1,6 +1,7 @@
 export interface SlackEventLike {
   type: string;
   channel?: string;
+  channel_type?: string;
   user?: string;
   bot_id?: string;
   text?: string;
@@ -29,6 +30,13 @@ export function classifySlackEvent(event: SlackEventLike, botUserId: string): Cl
   const text = stripMention(event.text ?? "", botUserId);
 
   if (event.type === "app_mention") {
+    return { kind: "mention", channel: event.channel, threadTs, text };
+  }
+
+  // DMs never generate app_mention (there's no @mention concept in a 1:1 chat), so a plain
+  // message there is the only signal we get — treat it like a mention so it can bootstrap
+  // a session just like the first mention in a channel does.
+  if (event.type === "message" && event.channel_type === "im") {
     return { kind: "mention", channel: event.channel, threadTs, text };
   }
 
