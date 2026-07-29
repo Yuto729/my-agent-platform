@@ -65,4 +65,12 @@ describe("classifySlackEvent", () => {
       ),
     ).toEqual({ kind: "ignore" });
   });
+
+  it("treats a top-level DM message as a mention, since DMs never send app_mention", () => {
+    const result = classifySlackEvent(
+      { type: "message", channel: "D1", channel_type: "im", ts: "100.1", text: "hi" },
+      BOT_ID,
+    );
+    expect(result).toEqual({ kind: "mention", channel: "D1", threadTs: "100.1", text: "hi" });
+  });
 });
