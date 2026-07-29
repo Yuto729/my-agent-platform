@@ -9,14 +9,3 @@ functions:
           type: string
           description: "IANAタイムゾーン名(例: Asia/Tokyo)。省略時はUTC"
       required: []
-
-  - name: clone_repo
-    description: "GitHubリポジトリをコンテナローカルにclone(既にcloneされていれば再利用)する。owner/name形式で指定する。"
-    command: "./bin/clone_repo.sh"
-    parameters:
-      type: object
-      properties:
-        repo:
-          type: string
-          description: "owner/repo形式のGitHubリポジトリ名(例: Yuto729/my-agent-platform)"
-      required: ["repo"]

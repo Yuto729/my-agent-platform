@@ -254,12 +254,14 @@ my-agent-platform/
 - `apps/slack-connector`はエージェント一覧を起動時に一度だけ取得してキャッシュする。エージェント追加時はデプロイ(再起動)が必要(動的リロード未対応)
 - 予算アラートはメール通知のみで自動停止は未実装(Pub/Sub + Cloud Functionでの自動課金停止は見送り)
 
-## GitHub MCP / clone_repo / Readwise OAuth (v0.2)
+## GitHub MCP / git clone / Readwise OAuth (v0.2)
 
 ### GitHub
 
 - `agents/default/.mcp.json`にGitHub公式のリモートMCPサーバー(`https://api.githubcopilot.com/mcp/`)を登録。認証は`GITHUB_TOKEN`(PAT)を`Authorization: Bearer`ヘッダとして注入する(`apps/agent/src/mcpConfigLoader.ts`が`${GITHUB_TOKEN}`プレースホルダを解決)。Docker-in-Dockerが使えないCloud Run上で動かす都合上、ローカルバイナリ版ではなくリモート版を採用した。`GITHUB_TOKEN`が未設定の環境では、GitHub MCPサーバーだけが登録されずスキップされる(他のツールは通常通り動く)。
-- `clone_repo`カスタムツール(`packages/custom-tools/bin/clone_repo.sh`)がコンテナローカル(`/tmp/repos/<owner>/<repo>`)へ都度cloneする。永続化・マウントはしない(コンテナ再作成のたびに作り直す前提)。GitHub PATは`GIT_ASKPASS`経由でのみ使われ、コマンドライン引数にもtool_use/tool_resultログにも一切現れない。
+- リポジトリのcloneは専用ツールを作らず、**モデル自身がBashで`git clone`を実行する**方式にした(専用ツールは柔軟性が低く、git操作の幅を狭めてしまうため)。認証は`GIT_ASKPASS`(`apps/agent/bin/git-askpass.sh`。`GITHUB_TOKEN`が設定されている場合のみ有効化)と、ユーザー名を`x-access-token`に固定するcheck-in済みの`gitconfig`(`GIT_CONFIG_GLOBAL`経由)の組み合わせで、モデルが書くコマンドやtool_use/tool_resultログにトークンが一切現れないようにしている(`apps/agent/src/configLoader.ts`の`gitCredentialEnv`)。
+- cloneしたリポジトリはコンテナローカル(`/tmp/repos/<owner>/<repo>`という規約。`agent.yaml`のsystemPromptで指示)に置く前提。永続化・マウントはしない(コンテナ再作成のたびに作り直す)。`/tmp/repos`は`additionalDirectories`としてSDKに渡しているため、cwd外のこのパスでもRead/Grep等の読み取り系ツールが対話的な許可プロンプト無しで使える(Claude Agent SDKの権限モデルでは、読み取り系ツールはcwdまたは`additionalDirectories`配下でのみ無許可でアクセスできる)。
+  - **重要**: `additionalDirectories`は、セッション開始時点でそのディレクトリが実在していないと効果を持たない(セッション開始後に`git clone`で作られても手遅れで、Readツールの許可プロンプトが出てしまう)。そのため`apps/agent/src/configLoader.ts`の`toSdkQueryOptions`は、毎リクエストで`CLONE_ROOT`を`mkdirSync(..., { recursive: true })`して存在を保証してから`additionalDirectories`に渡している。
 
 ### Readwise MCP と汎用OAuth基盤
 
@@ -340,7 +342,7 @@ stateDiagram-v2
 
 | 変数 | 用途 |
 |---|---|
-| `GITHUB_TOKEN` | GitHub MCP・`clone_repo`用のPersonal Access Token |
+| `GITHUB_TOKEN` | GitHub MCP・git clone(GIT_ASKPASS経由)用のPersonal Access Token |
 | `PUBLIC_APP_BASE_URL` | OAuthのredirect_uri構築に使う、slack-connectorの公開URL。`apps/agent`と`apps/slack-connector`の両方に同じ値を設定する必要がある |
 
 ### 今後の課題(追加分)

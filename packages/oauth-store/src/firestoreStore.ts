@@ -17,7 +17,10 @@ export class FirestoreOAuthTokenStore implements OAuthTokenStore {
   private readonly db: Firestore;
 
   constructor(projectId: string) {
-    this.db = new Firestore({ projectId });
+    // Optional fields (e.g. clientSecret for a dynamically-registered public client that
+    // never gets one) are explicitly `undefined` rather than omitted, which the Firestore
+    // SDK rejects unless told to drop them instead of erroring.
+    this.db = new Firestore({ projectId, ignoreUndefinedProperties: true });
   }
 
   async get(providerId: string): Promise<OAuthTokenRecord | null> {
@@ -36,7 +39,10 @@ export class FirestorePendingAuthorizationStore implements PendingAuthorizationS
   private readonly db: Firestore;
 
   constructor(projectId: string) {
-    this.db = new Firestore({ projectId });
+    // Optional fields (e.g. clientSecret for a dynamically-registered public client that
+    // never gets one) are explicitly `undefined` rather than omitted, which the Firestore
+    // SDK rejects unless told to drop them instead of erroring.
+    this.db = new Firestore({ projectId, ignoreUndefinedProperties: true });
   }
 
   async save(pending: PendingAuthorization): Promise<void> {

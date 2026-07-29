@@ -1,0 +1,5 @@
+# Applied via GIT_CONFIG_GLOBAL when GITHUB_TOKEN is configured (see configLoader.ts), so a
+# plain `git clone https://github.com/owner/repo.git` run by the model via the Bash tool
+# authenticates without the model needing to embed a username/token in the URL itself.
+[credential "https://github.com"]
+	username = x-access-token
