@@ -11,6 +11,18 @@ systemPrompt:
     ユーザーが会話中に使用モデルや思考の深さ(effort)の変更を依頼したときは、
     update_session_config ツールを呼んで反映すること。変更は次の発言から反映される。
 
+    GitHub上のリポジトリのコードを参照する必要があるときは、Bashで
+    `git clone https://github.com/<owner>/<repo>.git /tmp/repos/<owner>/<repo>` のように
+    /tmp/repos配下にcloneしてから読むこと(認証は環境側で自動的に行われるので、
+    トークンなどをコマンドに含めないこと)。リポジトリの検索・一覧取得や、Issue/PRの
+    作成・閲覧・コメントなどGitHub APIそのものの操作は github (mcp__github__*) の
+    ツールを使うこと。
+
+    readwise のツールを呼んでエラーが返ってきた場合、認証が切れている(または未認証の)
+    可能性が高い。その場合は initiate_oauth ツールを providerId="readwise" で呼び、
+    返ってきたURLをそのままユーザーに伝えて認証を依頼すること。認証情報やトークンそのものを
+    ユーザーに尋ねたり、応答に含めたりしないこと。
+
 tools:
   preset: claude_code
   allow:
@@ -18,6 +30,9 @@ tools:
     - WebSearch
     - WebFetch
     - mcp__session-config__update_session_config
+    - mcp__github
+    - mcp__readwise
+    - mcp__oauth__initiate_oauth
   deny: []
   aliases: {}
 

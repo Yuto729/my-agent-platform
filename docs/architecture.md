@@ -251,6 +251,100 @@ my-agent-platform/
 ## 既知の制限・今後の課題
 
 - Cloud Tasks→`/internal/tasks/process`の認証をOIDCトークン検証に強化する(現状は共有シークレット)
-- `packages/custom-tools/functions.yaml`は`get_current_time`のみのサンプル。実運用ツールの追加
 - `apps/slack-connector`はエージェント一覧を起動時に一度だけ取得してキャッシュする。エージェント追加時はデプロイ(再起動)が必要(動的リロード未対応)
 - 予算アラートはメール通知のみで自動停止は未実装(Pub/Sub + Cloud Functionでの自動課金停止は見送り)
+
+## GitHub MCP / git clone / Readwise OAuth (v0.2)
+
+### GitHub
+
+- `agents/default/.mcp.json`にGitHub公式のリモートMCPサーバー(`https://api.githubcopilot.com/mcp/`)を登録。認証は`GITHUB_TOKEN`(PAT)を`Authorization: Bearer`ヘッダとして注入する(`apps/agent/src/mcpConfigLoader.ts`が`${GITHUB_TOKEN}`プレースホルダを解決)。Docker-in-Dockerが使えないCloud Run上で動かす都合上、ローカルバイナリ版ではなくリモート版を採用した。`GITHUB_TOKEN`が未設定の環境では、GitHub MCPサーバーだけが登録されずスキップされる(他のツールは通常通り動く)。
+- リポジトリのcloneは専用ツールを作らず、**モデル自身がBashで`git clone`を実行する**方式にした(専用ツールは柔軟性が低く、git操作の幅を狭めてしまうため)。認証は`GIT_ASKPASS`(`apps/agent/bin/git-askpass.sh`。`GITHUB_TOKEN`が設定されている場合のみ有効化)と、ユーザー名を`x-access-token`に固定するcheck-in済みの`gitconfig`(`GIT_CONFIG_GLOBAL`経由)の組み合わせで、モデルが書くコマンドやtool_use/tool_resultログにトークンが一切現れないようにしている(`apps/agent/src/configLoader.ts`の`gitCredentialEnv`)。
+- cloneしたリポジトリはコンテナローカル(`/tmp/repos/<owner>/<repo>`という規約。`agent.yaml`のsystemPromptで指示)に置く前提。永続化・マウントはしない(コンテナ再作成のたびに作り直す)。`/tmp/repos`は`additionalDirectories`としてSDKに渡しているため、cwd外のこのパスでもRead/Grep等の読み取り系ツールが対話的な許可プロンプト無しで使える(Claude Agent SDKの権限モデルでは、読み取り系ツールはcwdまたは`additionalDirectories`配下でのみ無許可でアクセスできる)。
+  - **重要**: `additionalDirectories`は、セッション開始時点でそのディレクトリが実在していないと効果を持たない(セッション開始後に`git clone`で作られても手遅れで、Readツールの許可プロンプトが出てしまう)。そのため`apps/agent/src/configLoader.ts`の`toSdkQueryOptions`は、毎リクエストで`CLONE_ROOT`を`mkdirSync(..., { recursive: true })`して存在を保証してから`additionalDirectories`に渡している。
+
+### Readwise MCP と汎用OAuth基盤
+
+- `packages/oauth-store`が、OAuth 2.0 Dynamic Client Registration(RFC 7591) + PKCEに対応した汎用OAuthクライアントと、トークン/仮登録(pending authorization)のストレージ(メモリ/Firestore)を提供する。プロバイダごとの差分は`packages/oauth-store/oauth-providers.yaml`の設定値のみに閉じ込めている。
+- `apps/agent`はリクエストごとに、認証済みプロバイダ(現状はReadwiseのみ)のMCPサーバーを`OAuthTokenStore`から取得したアクセストークンで動的に登録する(`.mcp.json`には書かない。ヘッダのトークン値が時間とともに変わるため)。有効なトークンが無ければ、そのプロバイダのMCPサーバーは単に登録されない。
+- エージェントは汎用の`initiate_oauth`ツール(`apps/agent/src/oauthTool.ts`)を1つだけ持つ。モデルが指定できるのは`providerId`のみで、認可・トークンエンドポイントは常に固定の`oauth-providers.yaml`から解決される(プロンプトインジェクションでモデルに任意のOAuthエンドポイントへ認可させることはできない)。
+- 認証フロー: `initiate_oauth`が認可URLをSlackへの返信に含める→ユーザーがスマホ等でアクセス→Readwiseが`slack-connector`の`GET /oauth/:providerId/callback`へリダイレクト(slack-connectorが唯一の公開サービスであるため、コールバックは常にここに置く)→コードをトークンに交換して`OAuthTokenStore`に保存→(可能なら)元のSlackスレッドへ完了通知を投稿。
+- `state`パラメータは署名付きではなく、サーバー側で発行・保持する使い捨ての乱数トークンで、`{providerId, sessionId, codeVerifier, clientId, clientSecret, redirectUri}`と紐付けて保存し、コールバック時に一度きり取り出す(`PendingAuthorizationStore.consume`)。これによりCSRF・リプレイの両方を防ぐ。
+- 動的登録で得た`client_id`/`client_secret`はトークンと一緒に保存し、リフレッシュ時に**再利用する**(リフレッシュのたびに新規登録すると、refresh_tokenが古いclientに紐付いたまま無効になるため)。
+- **重要な制約**: `apps/agent`と`apps/slack-connector`は別プロセス(別Cloud Runサービス)なので、`PendingAuthorizationStore`/`OAuthTokenStore`は本番では必ずFirestore(`GOOGLE_CLOUD_PROJECT`設定時)を使う。インメモリ実装は単一プロセス内のテスト/ローカル開発でのみ有効で、ローカルで2アプリを別プロセスとして動かした場合のE2E確認にはFirestoreエミュレータか実プロジェクトの設定が必要。
+- 初回のReadwise認証はSlack経由でも可能だが、それとは別に「手元ターミナルで`npx mcp-remote https://mcp2.readwise.io/mcp`を実行し一度だけ認証する」という簡易な代替手段も残している。前者は`apps/agent`/`apps/slack-connector`が持つ`OAuthTokenStore`に保存され、後者は`~/.mcp-auth`配下にmcp-remote自身が保存する、という別々の保存先になる点に注意(混在させない)。
+
+#### 認証フロー(シーケンス図)
+
+`initiate_oauth`の実行(=認可URL発行)と`GET /oauth/:providerId/callback`の実行(=code→token交換)は、別プロセス・別リクエストとして時間的に切り離されている。この間を`PendingAuthorizationStore`が橋渡しする。
+
+```mermaid
+sequenceDiagram
+    participant U as ユーザー(Slack/スマホ)
+    participant A as apps/agent
+    participant PS as PendingAuthorizationStore
+    participant TS as OAuthTokenStore
+    participant SC as apps/slack-connector
+    participant RW as Readwise (認可/tokenサーバー)
+
+    U->>A: 「readwiseのハイライト見せて」
+    A->>TS: getValidAccessToken("readwise")
+    TS-->>A: null(未認証)
+    A->>A: readwise MCPサーバーを登録せず、initiate_oauthを呼ぶ判断
+    A->>RW: POST /o/register/ (DCR、初回のみ)
+    RW-->>A: client_id, client_secret
+    A->>A: generatePkcePair() / generateState()
+    A->>PS: save({state, providerId, sessionId, codeVerifier, clientId, clientSecret, redirectUri})
+    A-->>U: 認可URL(authorizationEndpoint + state + code_challenge)をSlack返信に含める
+
+    U->>RW: ブラウザで認可URLへアクセス→ログイン→許可
+    RW-->>SC: GET /oauth/readwise/callback?code=...&state=...
+
+    SC->>PS: consume(state)
+    PS-->>SC: pendingレコード(見つかれば一度きり削除して返す)
+    SC->>RW: POST /o/token/ (code + code_verifier + client_id/secret)
+    RW-->>SC: access_token, refresh_token, expires_in
+    SC->>TS: save("readwise", {accessToken, refreshToken, clientId, clientSecret, ...})
+    SC->>U: (元スレッドへ)「✅ readwiseの認証が完了しました」
+
+    U->>A: 同じ指示をもう一度送信
+    A->>TS: getValidAccessToken("readwise")
+    TS-->>A: 有効なaccessToken
+    A->>RW: readwise MCP呼び出し(Authorization: Bearer accessToken)
+    RW-->>A: ハイライトデータ
+    A-->>U: 回答
+```
+
+#### プロバイダごとの認証状態(状態遷移図)
+
+`apps/agent`がリクエストのたびに`getValidAccessToken`で評価している、プロバイダ単位の認証状態。
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unauthenticated
+
+    Unauthenticated --> PendingAuthorization: initiate_oauthが呼ばれた\n(DCR+PKCE、stateをPendingAuthorizationStoreへ保存)
+
+    PendingAuthorization --> Unauthenticated: 10分のTTL経過、\nコールバックが来ないまま失効
+    PendingAuthorization --> Authenticated: コールバックでcode交換に成功\n(access/refresh tokenをOAuthTokenStoreへ保存)
+    PendingAuthorization --> Unauthenticated: コールバックでcode交換に失敗
+
+    Authenticated --> Authenticated: 有効期限内 → そのままaccessTokenを使う
+    Authenticated --> Refreshing: 有効期限まで60秒未満
+
+    Refreshing --> Authenticated: refresh成功\n(同じclient_id/secretを再利用、tokenを更新保存)
+    Refreshing --> Authenticated: refresh失敗 → 失効直前のaccessTokenのまま使用継続(フォールバック)
+
+    Authenticated --> Unauthenticated: MCP呼び出し自体が401\n(agentがinitiate_oauthの再実行をユーザーに促す)
+```
+
+### 新規環境変数
+
+| 変数 | 用途 |
+|---|---|
+| `GITHUB_TOKEN` | GitHub MCP・git clone(GIT_ASKPASS経由)用のPersonal Access Token |
+| `PUBLIC_APP_BASE_URL` | OAuthのredirect_uri構築に使う、slack-connectorの公開URL。`apps/agent`と`apps/slack-connector`の両方に同じ値を設定する必要がある |
+
+### 今後の課題(追加分)
+
+- `packages/oauth-store/oauth-providers.yaml`は現状readwiseのみのサンプル。実運用ツールの追加はここに追記していく

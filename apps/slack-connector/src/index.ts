@@ -1,10 +1,17 @@
 import { createLogger } from "@my-agent-platform/logger";
+import {
+  OAUTH_PROVIDERS_YAML_PATH,
+  createOAuthTokenStore,
+  createPendingAuthorizationStore,
+  loadOAuthProviders,
+} from "@my-agent-platform/oauth-store";
 import { createSessionStore } from "@my-agent-platform/session-store";
 import { WebClient } from "@slack/web-api";
 import { Hono } from "hono";
 import { listAgents } from "./agentClient.js";
 import type { Config } from "./config.js";
 import { loadConfig } from "./config.js";
+import { createOAuthCallbackHandler } from "./oauthCallback.js";
 import { CloudTasksQueue } from "./queue/cloudTasksQueue.js";
 import { LocalTaskQueue } from "./queue/localTaskQueue.js";
 import type { TaskQueue, WorkerTask } from "./queue/taskQueue.js";
@@ -17,6 +24,9 @@ const logger = createLogger("slack-connector");
 async function buildApp(config: Config) {
   const slackClient = new WebClient(config.slackBotToken);
   const sessionStore = await createSessionStore();
+  const oauthProviders = loadOAuthProviders(OAUTH_PROVIDERS_YAML_PATH);
+  const oauthTokenStore = await createOAuthTokenStore();
+  const pendingAuthorizationStore = await createPendingAuthorizationStore();
 
   const auth = await slackClient.auth.test();
   const botUserId = String(auth.user_id);
@@ -60,6 +70,18 @@ async function buildApp(config: Config) {
       sessionStore,
       logger,
       knownAgentNames,
+    }),
+  );
+
+  app.get(
+    "/oauth/:providerId/callback",
+    createOAuthCallbackHandler({
+      providers: oauthProviders,
+      oauthTokenStore,
+      pendingAuthorizationStore,
+      sessionStore,
+      slackClient: chatClient,
+      logger,
     }),
   );
 

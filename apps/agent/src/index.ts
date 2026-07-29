@@ -1,16 +1,52 @@
 import { resolve } from "node:path";
 import { createLogger, logThinking, logToolCall, logToolResult } from "@my-agent-platform/logger";
+import {
+  OAUTH_PROVIDERS_YAML_PATH,
+  createOAuthTokenStore,
+  createPendingAuthorizationStore,
+  getValidAccessToken,
+  loadOAuthProviders,
+} from "@my-agent-platform/oauth-store";
+import type { OAuthTokenStore, PendingAuthorizationStore } from "@my-agent-platform/oauth-store";
 import { type AgentEvent, sendMessageRequestSchema } from "@my-agent-platform/shared-types";
 import { Hono } from "hono";
 import type { SSEStreamingApi } from "hono/streaming";
 import { streamSSE } from "hono/streaming";
 import { listAgentNames, loadAgentConfig, toSdkQueryOptions } from "./configLoader.js";
 import { buildAgentCustomToolsServer } from "./customTools.js";
+import { loadMcpConfig } from "./mcpConfigLoader.js";
+import {
+  INITIATE_OAUTH_TOOL_ALLOW_ENTRY,
+  OAUTH_SERVER_NAME,
+  buildOAuthServer,
+} from "./oauthTool.js";
 import { ClaudeSdkClient } from "./sdkClient.js";
 import type { AgentSdkClient } from "./sdkClient.js";
 import { SESSION_CONFIG_TOOL_ALLOW_ENTRY, buildSessionConfigServer } from "./sessionConfigTool.js";
 
 const logger = createLogger("agent");
+const oauthProviders = loadOAuthProviders(OAUTH_PROVIDERS_YAML_PATH);
+
+let oauthStoresPromise: Promise<{
+  oauthTokenStore: OAuthTokenStore;
+  pendingAuthorizationStore: PendingAuthorizationStore;
+}> | null = null;
+
+/** Memoized so both stores are created once per process (matches how session-store is
+ *  created once in slack-connector's buildApp), without forcing createApp() itself to
+ *  become async — it stays synchronous so existing call sites/tests are unaffected. */
+function getOAuthStores() {
+  if (!oauthStoresPromise) {
+    oauthStoresPromise = Promise.all([
+      createOAuthTokenStore(),
+      createPendingAuthorizationStore(),
+    ]).then(([oauthTokenStore, pendingAuthorizationStore]) => ({
+      oauthTokenStore,
+      pendingAuthorizationStore,
+    }));
+  }
+  return oauthStoresPromise;
+}
 
 /** `agentsRootDir` is the `agents/` directory containing one subdirectory per agent (e.g. `agents/default/`). */
 export function createApp(
@@ -43,10 +79,49 @@ export function createApp(
     const customToolsServer = buildAgentCustomToolsServer(config, logger, sessionId);
     const sdkOptions = toSdkQueryOptions(config, agentDir);
 
-    const mcpServers: Record<string, unknown> = { "custom-tools": customToolsServer };
+    const mcpServers: Record<string, unknown> = {
+      "custom-tools": customToolsServer,
+      ...loadMcpConfig(agentDir),
+    };
     // Only registered when explicitly allowed, same policy as any other tool.
     if (config.tools.allow.includes(SESSION_CONFIG_TOOL_ALLOW_ENTRY)) {
       mcpServers["session-config"] = buildSessionConfigServer();
+    }
+
+    const { oauthTokenStore, pendingAuthorizationStore } = await getOAuthStores();
+
+    const unauthenticatedProviders: typeof oauthProviders = [];
+    for (const provider of oauthProviders) {
+      if (!provider.mcpUrl) continue;
+      const accessToken = await getValidAccessToken(provider, oauthTokenStore);
+      if (!accessToken) {
+        // Not authenticated yet: its real MCP tools won't appear this turn, but it's still
+        // listed to initiate_oauth below so the model knows it exists and how to unlock it.
+        unauthenticatedProviders.push(provider);
+        continue;
+      }
+      mcpServers[provider.id] = {
+        type: "http",
+        url: provider.mcpUrl,
+        headers: { Authorization: `Bearer ${accessToken}` },
+      };
+    }
+
+    // Only offered when there's actually something to authenticate — an already-authenticated
+    // provider has no business being listed as "needs auth" in the tool description.
+    if (
+      config.tools.allow.includes(INITIATE_OAUTH_TOOL_ALLOW_ENTRY) &&
+      unauthenticatedProviders.length > 0
+    ) {
+      const publicBaseUrl = process.env.PUBLIC_APP_BASE_URL;
+      if (publicBaseUrl) {
+        mcpServers[OAUTH_SERVER_NAME] = buildOAuthServer({
+          providers: unauthenticatedProviders,
+          pendingAuthorizationStore,
+          sessionId,
+          publicBaseUrl,
+        });
+      }
     }
 
     return streamSSE(c, async (stream) => {
